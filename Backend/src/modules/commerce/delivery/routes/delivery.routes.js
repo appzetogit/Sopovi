@@ -1,0 +1,122 @@
+import { resubmitController } from '../../shared/resubmitApplication.js';
+import { DeliveryPartner } from '../models/deliveryPartner.model.js';
+import express from 'express';
+import multer from 'multer';
+import { authMiddleware } from '../../../../core/auth/auth.middleware.js';
+import { requireRoles } from '../../../../core/roles/role.middleware.js';
+import * as orderController from '../../orders/controllers/order.controller.js';
+import { registerDeliveryPartnerController, updateDeliveryPartnerProfileController, updateDeliveryPartnerBankDetailsController, listSupportTicketsController, createSupportTicketController, getSupportTicketByIdController, listOrderEmergencyRequestsController, createOrderEmergencyRequestController, getOrderEmergencyRequestController, updateDeliveryPartnerDetailsController, updateDeliveryPartnerProfilePhotoBase64Controller, updateAvailabilityController, getWalletController, createWithdrawalRequestController, createCashDepositOrderController, verifyCashDepositPaymentController, getEarningsController, getTripHistoryController, getPocketDetailsController, getEmergencyHelpController, getCashLimitController, getDeliveryReferralStatsController, getActiveEarningAddonsController, deleteDeliveryPartnerAccountController, getOwnKycController } from '../controllers/delivery.controller.js';
+import { getPublicFormSchemaController } from '../controllers/driverRegistrationField.controller.js';
+
+const router = express.Router();
+
+/**
+ * Rider documents go up together: profile photo, Aadhaar, PAN, licence, RC and
+ * selfie are six files, plus any admin-defined documents, which is more than
+ * the shared upload middleware's 5-file cap. A smaller per-file cap keeps the
+ * per-request memory ceiling (10 x 20MB) below the shared one (5 x 50MB).
+ */
+const docUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 20 * 1024 * 1024, files: 10 },
+});
+
+const uploadFields = docUpload.fields([
+    { name: 'profilePhoto', maxCount: 1 },
+    { name: 'aadharPhoto', maxCount: 1 },
+    { name: 'panPhoto', maxCount: 1 },
+    { name: 'drivingLicensePhoto', maxCount: 1 },
+    { name: 'rcPhoto', maxCount: 1 },
+    // Alias some app builds send for the RC photo; stored as rcPhoto.
+    { name: 'vehicleRcPhoto', maxCount: 1 },
+    { name: 'selfiePhoto', maxCount: 1 },
+    { name: 'upiQrCode', maxCount: 1 }
+]);
+
+// Public: admin-defined registration form schema (fields + documents, grouped by page).
+router.get('/registration-fields', getPublicFormSchemaController);
+
+// docUpload.any() accepts the fixed docs above AND any admin-defined document field.
+router.post('/register', docUpload.any(), registerDeliveryPartnerController);
+router.get('/check-vehicle/:number', async (req, res) => {
+    try {
+        const { DeliveryPartner } = await import('../models/deliveryPartner.model.js');
+        const vNum = String(req.params.number || '').trim().toUpperCase();
+        if (!vNum) {
+            return res.status(400).json({ success: false, message: 'Vehicle number is required' });
+        }
+        const existing = await DeliveryPartner.findOne({ 
+            vehicleNumber: vNum, 
+            status: { $ne: 'rejected' } 
+        });
+        return res.json({ 
+            success: true, 
+            isAvailable: !existing,
+            message: existing ? 'Vehicle number already registered' : 'Available' 
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+router.patch('/profile', authMiddleware, requireRoles('DELIVERY_PARTNER'), uploadFields, updateDeliveryPartnerProfileController);
+router.get('/kyc', authMiddleware, requireRoles('DELIVERY_PARTNER'), getOwnKycController);
+
+// JSON-only profile updates (no files) – safe for web updates like vehicle number.
+router.patch('/profile/details', authMiddleware, requireRoles('DELIVERY_PARTNER'), updateDeliveryPartnerDetailsController);
+
+// Base64 profile photo update – designed for Flutter in-app WebView camera handler.
+router.post('/profile/photo-base64', authMiddleware, requireRoles('DELIVERY_PARTNER'), updateDeliveryPartnerProfilePhotoBase64Controller);
+
+router.patch('/profile/bank-details', authMiddleware, requireRoles('DELIVERY_PARTNER'), uploadFields, updateDeliveryPartnerBankDetailsController);
+router.delete('/profile/account', authMiddleware, requireRoles('DELIVERY_PARTNER'), deleteDeliveryPartnerAccountController);
+
+router.patch('/availability', authMiddleware, requireRoles('DELIVERY_PARTNER'), updateAvailabilityController);
+
+router.get('/support-tickets', authMiddleware, requireRoles('DELIVERY_PARTNER'), listSupportTicketsController);
+router.post('/support-tickets', authMiddleware, requireRoles('DELIVERY_PARTNER'), createSupportTicketController);
+router.get('/support-tickets/:id', authMiddleware, requireRoles('DELIVERY_PARTNER'), getSupportTicketByIdController);
+
+router.get('/order-emergency-requests', authMiddleware, requireRoles('DELIVERY_PARTNER'), listOrderEmergencyRequestsController);
+router.post('/order-emergency-requests', authMiddleware, requireRoles('DELIVERY_PARTNER'), createOrderEmergencyRequestController);
+router.get('/order-emergency-requests/:id', authMiddleware, requireRoles('DELIVERY_PARTNER'), getOrderEmergencyRequestController);
+
+// ----- Orders -----
+router.get('/orders/current', authMiddleware, requireRoles('DELIVERY_PARTNER'), orderController.getCurrentTripDeliveryController);
+router.get('/orders/available', authMiddleware, requireRoles('DELIVERY_PARTNER'), orderController.listOrdersAvailableDeliveryController);
+router.get('/orders/:orderId', authMiddleware, requireRoles('DELIVERY_PARTNER'), orderController.getOrderByIdDeliveryController);
+router.patch('/orders/:orderId/accept', authMiddleware, requireRoles('DELIVERY_PARTNER'), orderController.acceptOrderDeliveryController);
+router.patch('/orders/:orderId/reject', authMiddleware, requireRoles('DELIVERY_PARTNER'), orderController.rejectOrderDeliveryController);
+router.patch('/orders/:orderId/reached-pickup', authMiddleware, requireRoles('DELIVERY_PARTNER'), orderController.confirmReachedPickupDeliveryController);
+router.patch('/orders/:orderId/confirm-pickup', authMiddleware, requireRoles('DELIVERY_PARTNER'), orderController.confirmPickupDeliveryController);
+router.patch('/orders/:orderId/reached-drop', authMiddleware, requireRoles('DELIVERY_PARTNER'), orderController.confirmReachedDropDeliveryController);
+router.post('/orders/:orderId/verify-drop-otp', authMiddleware, requireRoles('DELIVERY_PARTNER'), orderController.verifyDropOtpDeliveryController);
+router.patch('/orders/:orderId/complete', authMiddleware, requireRoles('DELIVERY_PARTNER'), orderController.completeDeliveryController);
+router.patch('/orders/:orderId/status', authMiddleware, requireRoles('DELIVERY_PARTNER'), orderController.updateOrderStatusDeliveryController);
+router.post('/orders/:orderId/collect/qr', authMiddleware, requireRoles('DELIVERY_PARTNER'), orderController.createCollectQrController);
+
+router.get('/orders/:orderId/route', authMiddleware, requireRoles('DELIVERY_PARTNER'), orderController.getOrderRouteDeliveryController);
+// Delivery partner rates the customer after handover.
+router.patch('/orders/:orderId/rate-customer', authMiddleware, requireRoles('DELIVERY_PARTNER'), orderController.rateCustomerDeliveryController);
+
+router.get('/orders/:orderId/payment-status', authMiddleware, requireRoles('DELIVERY_PARTNER'), orderController.getPaymentStatusController);
+router.post('/orders/:orderId/collect/cash', authMiddleware, requireRoles('DELIVERY_PARTNER'), orderController.switchToCashController);
+
+
+// ----- Earnings / Settings -----
+router.get('/earning-addons/active', authMiddleware, requireRoles('DELIVERY_PARTNER'), getActiveEarningAddonsController);
+router.post('/reverify', authMiddleware, requireRoles('DELIVERY_PARTNER'), resubmitController(DeliveryPartner));
+
+// Pocket / requests page – wallet, earnings, and admin-set delivery settings
+router.get('/wallet', authMiddleware, requireRoles('DELIVERY_PARTNER'), getWalletController);
+router.post('/wallet/withdraw', authMiddleware, requireRoles('DELIVERY_PARTNER'), createWithdrawalRequestController);
+router.post('/wallet/deposit/order', authMiddleware, requireRoles('DELIVERY_PARTNER'), createCashDepositOrderController);
+router.post('/wallet/deposit/verify', authMiddleware, requireRoles('DELIVERY_PARTNER'), verifyCashDepositPaymentController);
+router.get('/earnings', authMiddleware, requireRoles('DELIVERY_PARTNER'), getEarningsController);
+router.get('/trip-history', authMiddleware, requireRoles('DELIVERY_PARTNER'), getTripHistoryController);
+router.get('/pocket-details', authMiddleware, requireRoles('DELIVERY_PARTNER'), getPocketDetailsController);
+router.get('/emergency-help', authMiddleware, requireRoles('DELIVERY_PARTNER'), getEmergencyHelpController);
+router.get('/cash-limit', authMiddleware, requireRoles('DELIVERY_PARTNER'), getCashLimitController);
+router.get('/referrals/stats', authMiddleware, requireRoles('DELIVERY_PARTNER'), getDeliveryReferralStatsController);
+
+export default router;

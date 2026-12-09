@@ -1,0 +1,22 @@
+/assets
+branch_structure.json
+temp_auto_push.bat
+temp_interactive_push.bat
+.claude/
+.localdb/
+
+# Local QA scratch (in-memory Mongo + throwaway env)
+Backend/.qa.env
+Backend/.qa-mem-mongo.mjs
+
+# Build output and local-only files
+Frontend/dist-staging/
+.codex/
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.*.example
+secrets/
+*service-account*.json
+*.pem
+*.key

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "cd Frontend && npm install --ignore-scripts --no-audit --no-fund",
+  "buildCommand": "cd Frontend && npm run build",
+  "outputDirectory": "Frontend/dist",
+  "framework": null,
+  "rewrites": [
+    {
+      "source": "/delivery-privacy",
+      "destination": "/delivery-privacy.html"
+    },
+    {
+      "source": "/privacy-delivery",
+      "destination": "/delivery-privacy.html"
+    },
+    {
+      "source": "/delivery/privacy",
+      "destination": "/delivery-privacy.html"
+    },
+    {
+      "source": "/((?!assets/|.*\\..*).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

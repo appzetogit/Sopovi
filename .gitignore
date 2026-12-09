@@ -20,3 +20,7 @@ secrets/
 *service-account*.json
 *.pem
 *.key
+
+# Belong to the other project (warehouses) and mention its server/database: keep local only
+Backend/scripts/seed-grocery-images.mjs
+docs/SEED_APPAREL_BRIEF.md

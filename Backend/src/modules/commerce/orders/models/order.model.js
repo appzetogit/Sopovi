@@ -316,6 +316,10 @@ const orderSchema = new mongoose.Schema(
             type: mongoose.Schema.Types.Mixed,
             default: null
         },
+        hyperlocal: {
+            type: mongoose.Schema.Types.Mixed,
+            default: null
+        },
         /**
          * Seller tax invoice (services/orderInvoice.service.js): number, date,
          * financialYear, HSN codes per line, note, downloads. Given once; the

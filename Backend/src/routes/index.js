@@ -26,6 +26,10 @@ import { getCashbackSettingsPublicController } from '../modules/commerce/user/co
 import { config } from '../config/env.js';
 import { getRateLimitSummary } from '../middleware/rateLimit.js';
 import { recordOpen as recordCampaignPushOpen } from '../modules/commerce/campaigns/controllers/pushCampaign.controller.js';
+import {
+    handleShadowfaxFlashWebhook,
+    handleShadowfaxExpressWebhook,
+} from '../modules/commerce/delivery/services/shipping/shadowfaxFlash.service.js';
 
 const router = express.Router();
 
@@ -70,6 +74,26 @@ router.use('/v1/reseller-links', resellerPublicRoutes);
 // the authenticated router that shares its prefix.
 router.use('/v1/payments/webhook', webhookRoutes);
 router.use('/v1/payments', authMiddleware, paymentRoutes);
+
+// Shadowfax callbacks are unauthenticated webhooks, mounted before /v1/delivery auth.
+router.post('/v1/delivery/webhooks/shadowfax-flash', async (req, res, next) => {
+    try {
+        const result = await handleShadowfaxFlashWebhook(req.body || {}, req.headers || {});
+        return res.status(200).json({ success: true, data: result });
+    } catch (err) {
+        if (err?.statusCode === 401) return res.status(401).json({ success: false, message: err.message });
+        return next(err);
+    }
+});
+router.post('/v1/delivery/webhooks/shadowfax-express', async (req, res, next) => {
+    try {
+        const result = await handleShadowfaxExpressWebhook(req.body || {}, req.headers || {});
+        return res.status(200).json({ success: true, data: result });
+    } catch (err) {
+        if (err?.statusCode === 401) return res.status(401).json({ success: false, message: err.message });
+        return next(err);
+    }
+});
 
 // Sellers and riders; each router guards its own routes.
 router.use('/v1/seller', sellerRoutes);

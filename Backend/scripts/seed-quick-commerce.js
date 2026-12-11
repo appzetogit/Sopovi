@@ -1,5 +1,5 @@
 /**
- * Seeds a quick-commerce catalog: a zone, two sellers, grocery categories with
+ * Seeds an e-commerce catalog: a zone, two sellers, retail categories with
  * subcategories, and products with real stock counts per channel.
  *
  * Channels: the first seller sells in Quick and Shop, the second in Quick
@@ -43,8 +43,8 @@ const CITIES = {
             { latitude: 12.80, longitude: 77.80 },
         ],
         sellers: [
-            { sellerName: 'FreshMart Express', ownerName: 'Ravi Kumar', ownerEmail: 'freshmart@example.com', ownerPhone: '9000000101', latitude: 12.9716, longitude: 77.5946, estimatedDeliveryTime: '10-15 mins', city: 'Bengaluru', state: 'Karnataka', pincode: '560001' },
-            { sellerName: 'DailyNeeds Store', ownerName: 'Anita Sharma', ownerEmail: 'dailyneeds@example.com', ownerPhone: '9000000102', latitude: 12.9352, longitude: 77.6245, estimatedDeliveryTime: '15-20 mins', city: 'Bengaluru', state: 'Karnataka', pincode: '560034' },
+            { sellerName: 'Sopovi Express', ownerName: 'Ravi Kumar', ownerEmail: 'sopoviexpress@example.com', ownerPhone: '9000000101', latitude: 12.9716, longitude: 77.5946, estimatedDeliveryTime: '10-15 mins', city: 'Bengaluru', state: 'Karnataka', pincode: '560001' },
+            { sellerName: 'Sopovi Select', ownerName: 'Anita Sharma', ownerEmail: 'sopoviselect@example.com', ownerPhone: '9000000102', latitude: 12.9352, longitude: 77.6245, estimatedDeliveryTime: '15-20 mins', city: 'Bengaluru', state: 'Karnataka', pincode: '560034' },
         ],
     },
     indore: {
@@ -74,48 +74,47 @@ const SELLERS = CITY.sellers;
 
 // parent -> children. Two levels, which is the ceiling the model enforces.
 const CATEGORIES = {
-    Dairy: ['Milk', 'Curd & Yogurt', 'Butter & Cheese'],
-    'Fruits & Vegetables': ['Fresh Fruits', 'Fresh Vegetables'],
-    Staples: ['Atta & Flour', 'Rice & Pulses', 'Oils'],
-    Snacks: ['Biscuits', 'Chips & Namkeen'],
-    Beverages: ['Tea & Coffee', 'Soft Drinks'],
+    Fashion: ['Men T-Shirts', 'Women Kurtas', 'Casual Shirts'],
+    Electronics: ['Audio & Earbuds', 'Chargers & Cables', 'Smartwatches'],
+    'Footwear & Bags': ['Sneakers', 'Backpacks & Totes'],
+    'Home & Living': ['Drinkware & Bottles', 'Desk & Organizers'],
+    'Beauty & Grooming': ['Skincare', 'Fragrances'],
 };
 
 /**
- * GST is per product on purpose: fresh produce and milk are exempt, packaged
- * staples are 5%, biscuits and soft drinks are much higher. A single basket
- * rate would be wrong for almost every real cart.
+ * GST varies by e-commerce category: apparel under 1000 is 5%, footwear/higher
+ * apparel 12%, and electronics, accessories & fragrances 18%.
  */
 const PRODUCTS = [
-    // sub, name, brand, pack, price, mrp, gst, stock, veg
-    ['Milk', 'Toned Milk Pouch', 'Amul', '500 ml', 27, 28, 0, 120, 'Veg'],
-    ['Milk', 'Full Cream Milk', 'Nandini', '1 L', 66, 70, 0, 80, 'Veg'],
-    ['Curd & Yogurt', 'Fresh Curd Cup', 'Amul', '400 g', 40, 45, 0, 60, 'Veg'],
-    ['Curd & Yogurt', 'Greek Yogurt Blueberry', 'Epigamia', '90 g', 55, 60, 12, 35, 'Veg'],
-    ['Butter & Cheese', 'Salted Butter', 'Amul', '500 g', 285, 295, 12, 24, 'Veg'],
-    ['Butter & Cheese', 'Cheese Slices', 'Go', '200 g', 145, 155, 12, 18, 'Veg'],
+    // sub, name, brand, pack/spec, price, mrp, gst, stock, foodType
+    ['Men T-Shirts', 'Oversized Cotton Crew Tee', 'Sopovi Studio', '100% Cotton · M', 599, 899, 5, 85, null],
+    ['Men T-Shirts', 'Pique Polo T-Shirt', 'Urban Loom', 'Combed Cotton · L', 799, 1199, 5, 60, null],
+    ['Women Kurtas', 'Block Print Straight Kurta', 'Aavya', 'Rayon · M', 899, 1499, 5, 48, null],
+    ['Women Kurtas', 'Chikankari Festive Kurta', 'Aavya', 'Cotton Blend · L', 1299, 1899, 12, 32, null],
+    ['Casual Shirts', 'Oxford Button-Down Shirt', 'Urban Loom', 'Slim Fit · L', 1199, 1699, 12, 40, null],
+    ['Casual Shirts', 'Linen Breeze Resort Shirt', 'Sopovi Studio', 'Linen Blend · M', 1399, 1999, 12, 24, null],
 
-    ['Fresh Fruits', 'Banana Robusta', '', '1 kg', 54, 60, 0, 45, 'Veg'],
-    ['Fresh Fruits', 'Royal Gala Apple', '', '4 pcs', 189, 210, 0, 30, 'Veg'],
-    ['Fresh Vegetables', 'Tomato Local', '', '1 kg', 32, 40, 0, 70, 'Veg'],
-    ['Fresh Vegetables', 'Onion', '', '1 kg', 38, 45, 0, 65, 'Veg'],
-    ['Fresh Vegetables', 'Baby Spinach', '', '250 g', 29, 35, 0, 20, 'Veg'],
+    ['Audio & Earbuds', 'ANC Wireless Earbuds Pro', 'VoltSound', '40h Battery · BT 5.3', 1799, 2999, 18, 55, null],
+    ['Audio & Earbuds', 'Portable Bluetooth Speaker', 'VoltSound', '12W · IPX5', 1499, 2299, 18, 30, null],
+    ['Chargers & Cables', '65W GaN Fast Charger', 'ChargeCore', 'Dual USB-C PD', 1599, 2499, 18, 65, null],
+    ['Chargers & Cables', 'Braided USB-C Cable 1.5m', 'ChargeCore', '100W · Nylon', 349, 599, 18, 120, null],
+    ['Smartwatches', 'AMOLED Fitness Smartwatch', 'PulseTrack', '1.43" · SpO2 & GPS', 2499, 3999, 18, 22, null],
 
-    ['Atta & Flour', 'Whole Wheat Atta', 'Aashirvaad', '5 kg', 285, 310, 5, 40, 'Veg'],
-    ['Rice & Pulses', 'Basmati Rice', 'India Gate', '1 kg', 132, 145, 5, 50, 'Veg'],
-    ['Rice & Pulses', 'Toor Dal', 'Tata Sampann', '1 kg', 178, 195, 5, 38, 'Veg'],
-    ['Oils', 'Sunflower Oil', 'Fortune', '1 L', 148, 165, 5, 42, 'Veg'],
+    ['Sneakers', 'CloudWalk Everyday Sneakers', 'StrideLab', 'Mesh Upper · UK 9', 1899, 2799, 12, 36, null],
+    ['Sneakers', 'Classic Canvas Low-Tops', 'StrideLab', 'Rubber Sole · UK 8', 1199, 1699, 12, 44, null],
+    ['Backpacks & Totes', '15.6" Laptop Commuter Backpack', 'CarryCraft', '24L · Water Resistant', 1499, 2199, 18, 38, null],
+    ['Backpacks & Totes', 'Canvas Everyday Tote Bag', 'CarryCraft', 'Heavyweight 14oz', 699, 999, 12, 52, null],
 
-    ['Biscuits', 'Marie Gold', 'Britannia', '250 g', 35, 40, 18, 90, 'Veg'],
-    ['Biscuits', 'Dark Fantasy Choco Fills', 'Sunfeast', '300 g', 145, 160, 18, 25, 'Veg'],
-    ['Chips & Namkeen', 'Classic Salted Chips', 'Lays', '52 g', 20, 20, 18, 110, 'Veg'],
-    ['Chips & Namkeen', 'Aloo Bhujia', 'Haldiram', '400 g', 105, 115, 12, 33, 'Veg'],
+    ['Drinkware & Bottles', 'Insulated Steel Flask 750ml', 'NordicHome', '24h Cold · Matte Black', 649, 999, 18, 70, null],
+    ['Drinkware & Bottles', 'Ceramic Coffee Mug Set', 'NordicHome', 'Set of 2 · 320ml', 499, 799, 12, 35, null],
+    ['Desk & Organizers', 'Aluminum Foldable Laptop Stand', 'DeskCraft', '6-Angle · Silver', 899, 1499, 18, 45, null],
+    ['Desk & Organizers', 'Vegan Leather Desk Mat', 'DeskCraft', '80x40 cm · Slate', 599, 899, 18, 33, null],
 
-    ['Tea & Coffee', 'Red Label Tea', 'Brooke Bond', '500 g', 265, 285, 5, 28, 'Veg'],
-    ['Tea & Coffee', 'Instant Coffee', 'Nescafe', '50 g', 190, 205, 18, 22, 'Veg'],
-    ['Soft Drinks', 'Cola Bottle', 'Coca-Cola', '750 ml', 40, 45, 28, 75, 'Veg'],
+    ['Skincare', 'Niacinamide 10% Glow Serum', 'Botanica', '30 ml · Daily Care', 449, 599, 18, 42, null],
+    ['Skincare', 'SPF 50 Matte Gel Sunscreen', 'Botanica', '50 g · No White Cast', 399, 549, 18, 50, null],
+    ['Fragrances', 'Ocean Mist Eau De Parfum', 'ScentHouse', '50 ml · Fresh Citrus', 999, 1499, 18, 28, null],
     // Deliberately zero, so the out-of-stock rendering has something to show.
-    ['Soft Drinks', 'Orange Drink', 'Mirinda', '600 ml', 40, 40, 28, 0, 'Veg'],
+    ['Fragrances', 'Midnight Oud Eau De Parfum', 'ScentHouse', '100 ml · Woody', 1499, 2199, 18, 0, null],
 ];
 
 async function main() {
@@ -169,6 +168,7 @@ async function main() {
                     ...s,
                     zoneId: zone._id,
                     status: 'approved',
+                    accountStatus: 'active',
                     approvedAt: new Date(),
                     // First seller: both channels; second: Quick only.
                     channels: {
@@ -199,6 +199,12 @@ async function main() {
         sellers.push(doc);
         console.log(`seller: ${doc.sellerName}`);
     }
+
+    // Remove previous seed:quick-commerce categories/products (e.g. legacy grocery items)
+    // while keeping the existing Seller and Zone documents intact.
+    const seededSellerIds = sellers.map((s) => s._id);
+    await Product.deleteMany({ sellerId: { $in: seededSellerIds } });
+    await Category.deleteMany({ type: SEED_TAG });
 
     // --- categories (parent then children) ---
     const subByName = new Map();

@@ -20,6 +20,7 @@ import {
 } from './order.helpers.js';
 import { fetchDrivingRoute } from '../utils/googleMaps.js';
 import { parseGeoPoint } from '../../shared/geo.utils.js';
+import { dispatchQuickOrderViaShadowfax } from '../../delivery/services/shipping/shadowfaxFlash.service.js';
 
 /**
  * Resolve seller â†’ customer road distance once per dispatch broadcast.
@@ -553,6 +554,18 @@ export async function tryAutoAssign(orderId, options = {}) {
   }
 
   try {
+    // When Shadowfax Flash is enabled, dispatch Quick orders via Flash API first;
+    // falls back to internal riders if disabled, unconfigured, or missing coords.
+    try {
+      const hyperlocal = await dispatchQuickOrderViaShadowfax(order);
+      if (hyperlocal) {
+        logger.info(`tryAutoAssign: Dispatched Quick order ${orderId} via Shadowfax Flash (${hyperlocal.sfxOrderId}).`);
+        return order;
+      }
+    } catch (err) {
+      logger.warn(`Shadowfax Flash dispatch failed for ${orderId}, falling back to riders: ${err.message}`);
+    }
+
     // Manual mode: no broadcast. The order waits on the admin's assign board,
     // unless it has already been handed to automatic dispatch after waiting too long.
     if (!options.forceAuto && !order.dispatch?.fallbackToAutoAt && isRiderDeliveredOrder(order)) {

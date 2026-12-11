@@ -11,6 +11,7 @@ import mongoose from 'mongoose';
 import { Order, DispatchSettings } from '../models/order.model.js';
 // import { paymentSnapshotFromOrder } from './orderPaymentLedger.service.js';
 import { logger } from '../../../../utils/logger.js';
+import { cancelHyperlocalOrderIfAny } from '../../delivery/services/shipping/shadowfaxFlash.service.js';
 import { User } from '../../../../core/users/user.model.js';
 import { Product } from '../../admin/models/product.model.js';
 import { orderFulfilmentModeFilter } from '../../admin/validators/adminPanel.validator.js';
@@ -1731,6 +1732,7 @@ export async function cancelOrder(orderId, userId, reason) {
       logger.warn(`cancelOrder rider notify failed: ${err?.message || err}`);
     }
   }
+  await cancelHyperlocalOrderIfAny(order, reasonText, 'Customer');
 
   await restoreOrderStock(order);
 
@@ -2418,6 +2420,7 @@ export async function updateOrderStatusSeller(
     });
 
     if (String(orderStatus).includes("cancel")) {
+      await cancelHyperlocalOrderIfAny(order, note || 'Cancelled by seller', 'Seller');
       try {
         await applyCancellationRefund(order, { cancelledBy: 'seller' });
       } catch (err) {
@@ -3266,8 +3269,8 @@ export async function bookOrderShipment(order, { byRole = 'SELLER', byId = null 
 async function bookOrderShipmentNow(order, { byRole, byId }) {
   const sellerId = order.sellerId;
 
-  const seller = await Seller.findById(sellerId).select('sellerName location addressLine1 city state').lean();
-  const originPincode = seller?.location?.pincode || '560001';
+  const seller = await Seller.findById(sellerId).select('sellerName phone ownerPhone pincode location addressLine1 city state').lean();
+  const originPincode = seller?.location?.pincode || seller?.pincode || '560001';
   const destPincode = order.deliveryAddress?.zipCode || '560001';
 
   const shipmentData = await getShippingProvider().createShipment({
@@ -3277,6 +3280,13 @@ async function bookOrderShipmentNow(order, { byRole, byId }) {
     customerName: order.customerName,
     customerPhone: order.customerPhone,
     deliveryAddress: order.deliveryAddress,
+    sellerName: seller?.sellerName,
+    sellerPhone: seller?.ownerPhone || seller?.phone,
+    sellerAddress: {
+      addressLine1: seller?.addressLine1 || seller?.location?.addressLine1 || '',
+      city: seller?.city || seller?.location?.city || '',
+      state: seller?.state || seller?.location?.state || '',
+    },
     items: order.items,
     subTotal: order.pricing?.subtotal,
     paymentMethod: order.payment?.method,

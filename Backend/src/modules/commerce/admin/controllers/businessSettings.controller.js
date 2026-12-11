@@ -1,9 +1,18 @@
-import { BusinessSettings, SHIPROCKET_SELECT } from '../models/businessSettings.model.js';
+import { BusinessSettings, SHIPPING_SELECT } from '../models/businessSettings.model.js';
 import { clearPaymentSwitchCache, getPaymentSwitches } from '../../../../core/payments/paymentSwitches.js';
 import { getRazorpayKeyId, isRazorpayConfigured } from '../../orders/helpers/razorpay.helper.js';
 import { config } from '../../../../config/env.js';
-import { getShippingProvider, refreshShippingConfig, resolveShiprocketConfig } from '../../delivery/services/shipping/index.js';
+import {
+    getShippingProvider,
+    refreshShippingConfig,
+    resolveShiprocketConfig,
+    resolveShadowfaxConfig,
+    resolveShadowfaxFlashConfig,
+    resolveSelectedProvider,
+} from '../../delivery/services/shipping/index.js';
 import { ShiprocketProvider } from '../../delivery/services/shipping/shiprocket.provider.js';
+import { ShadowfaxProvider } from '../../delivery/services/shipping/shadowfax.provider.js';
+import { ShadowfaxFlashProvider } from '../../delivery/services/shipping/shadowfaxFlash.provider.js';
 import { sendResponse } from '../../../../utils/response.js';
 import { uploadImageBufferDetailed } from '../../../../services/cloudinary.service.js';
 
@@ -335,23 +344,51 @@ export async function updatePaymentSettings(req, res, next) {
 }
 
 /**
- * What the panel is told about Shiprocket: the saved login minus the password
- * (only whether one is saved), and which account is actually in use.
+ * What the panel is told about shipping providers: saved logins minus secrets
+ * (only whether tokens/passwords are saved), and which provider is active.
  */
 const shippingSettingsView = async () => {
-    const doc = await BusinessSettings.findOne().select(SHIPROCKET_SELECT).lean();
+    const doc = await BusinessSettings.findOne().select(SHIPPING_SELECT).lean();
     const s = doc?.shiprocket || {};
-    const { source } = resolveShiprocketConfig();
+    const fx = doc?.shadowfax || {};
+    const srResolved = resolveShiprocketConfig();
+    const sfxResolved = resolveShadowfaxConfig();
+    const flashResolved = resolveShadowfaxFlashConfig();
     const provider = getShippingProvider();
+    const active = provider?.name || 'mock';
+    const source = active === 'shiprocket'
+        ? srResolved.source
+        : active === 'shadowfax'
+            ? sfxResolved.source
+            : 'none';
     return {
-        active: provider?.name || 'mock',
+        active,
         source,
+        selectedProvider: resolveSelectedProvider(),
         shiprocket: {
             enabled: s.enabled !== false,
             email: s.email || '',
             passwordSet: Boolean(s.password),
             pickupLocation: s.pickupLocation || '',
             pickupPincode: s.pickupPincode || '',
+        },
+        shadowfax: {
+            enabled: fx.enabled !== false,
+            apiTokenSet: Boolean(fx.apiToken),
+            baseUrl: fx.baseUrl || '',
+            pickupLocation: fx.pickupLocation || '',
+            pickupPincode: fx.pickupPincode || '',
+            pickupPhone: fx.pickupPhone || '',
+            pickupAddress: fx.pickupAddress || '',
+            pickupCity: fx.pickupCity || '',
+            pickupState: fx.pickupState || '',
+            flashEnabled: Boolean(fx.flashEnabled),
+            flashActive: Boolean(flashResolved.config?.enabled && flashResolved.config?.apiToken),
+            flashSource: flashResolved.source,
+            flashApiTokenSet: Boolean(fx.flashApiToken),
+            flashBaseUrl: fx.flashBaseUrl || '',
+            flashClientCode: fx.flashClientCode || '',
+            flashWebhookSecretSet: Boolean(fx.flashWebhookSecret),
         },
         forcedMock: String(process.env.SHIPPING_PROVIDER || '').toLowerCase() === 'mock',
     };
@@ -396,11 +433,78 @@ const parseShiprocketInput = (body = {}) => {
     return { values: out };
 };
 
+const parseShadowfaxInput = (body = {}) => {
+    const out = {};
+    for (const flag of ['enabled', 'flashEnabled']) {
+        if (body[flag] !== undefined) {
+            if (typeof body[flag] !== 'boolean') return { error: `${flag} must be true or false` };
+            out[flag] = body[flag];
+        }
+    }
+    for (const secretField of ['apiToken', 'flashApiToken', 'flashWebhookSecret']) {
+        if (body[secretField] !== undefined) {
+            const val = String(body[secretField] ?? '').trim();
+            if (val.length > 500) return { error: `${secretField} is too long` };
+            out[secretField] = val;
+        }
+    }
+    for (const urlField of ['baseUrl', 'flashBaseUrl']) {
+        if (body[urlField] !== undefined) {
+            const val = String(body[urlField] || '').trim();
+            if (val && !/^https?:\/\/.+/i.test(val)) return { error: `${urlField} must be an http(s) URL` };
+            out[urlField] = val;
+        }
+    }
+    if (body.pickupPincode !== undefined) {
+        const pin = String(body.pickupPincode || '').trim();
+        if (pin && !/^\d{6}$/.test(pin)) return { error: 'Shadowfax pickup pincode must be 6 digits' };
+        out.pickupPincode = pin;
+    }
+    if (body.pickupPhone !== undefined) {
+        const phone = String(body.pickupPhone || '').trim();
+        if (phone && !/^\d{10,13}$/.test(phone.replace(/\D/g, ''))) return { error: 'Enter a valid Shadowfax pickup phone' };
+        out.pickupPhone = phone;
+    }
+    for (const textField of ['pickupLocation', 'pickupAddress', 'pickupCity', 'pickupState', 'flashClientCode']) {
+        if (body[textField] !== undefined) {
+            const val = String(body[textField] || '').trim();
+            if (val.length > 200) return { error: `${textField} is too long` };
+            out[textField] = val;
+        }
+    }
+    return { values: out };
+};
+
 export async function updateShippingSettings(req, res, next) {
     try {
-        const parsed = parseShiprocketInput(req.body || {});
-        if (parsed.error) return res.status(400).json({ success: false, message: parsed.error });
-        const set = Object.fromEntries(Object.entries(parsed.values).map(([k, v]) => [`shiprocket.${k}`, v]));
+        const body = req.body || {};
+        const set = {};
+
+        const providerInput = body.provider ?? body.shippingProvider;
+        if (providerInput !== undefined) {
+            const pref = String(providerInput || '').trim().toLowerCase();
+            if (!['auto', 'shiprocket', 'shadowfax', 'mock'].includes(pref)) {
+                return res.status(400).json({ success: false, message: 'provider must be auto, shiprocket, shadowfax, or mock' });
+            }
+            set.shippingProvider = pref;
+        }
+
+        // Preserve flat Shiprocket fields at top-level for existing callers/tests.
+        const srInput = body.shiprocket && typeof body.shiprocket === 'object' ? body.shiprocket : body;
+        const parsedSr = parseShiprocketInput(srInput);
+        if (parsedSr.error) return res.status(400).json({ success: false, message: parsedSr.error });
+        for (const [k, v] of Object.entries(parsedSr.values)) {
+            set[`shiprocket.${k}`] = v;
+        }
+
+        if (body.shadowfax && typeof body.shadowfax === 'object') {
+            const parsedSfx = parseShadowfaxInput(body.shadowfax);
+            if (parsedSfx.error) return res.status(400).json({ success: false, message: parsedSfx.error });
+            for (const [k, v] of Object.entries(parsedSfx.values)) {
+                set[`shadowfax.${k}`] = v;
+            }
+        }
+
         if (Object.keys(set).length) {
             await BusinessSettings.findOneAndUpdate({}, { $set: set }, { upsert: true, setDefaultsOnInsert: true });
         }
@@ -412,14 +516,56 @@ export async function updateShippingSettings(req, res, next) {
 }
 
 /**
- * Logs in to Shiprocket with the posted login (a blank password means the
- * saved one) and lists the pickup locations, without saving anything.
+ * Tests courier credentials (Shiprocket by default, or Shadowfax Express / Flash
+ * when provider === 'shadowfax' or shadowfax object is sent) without saving.
  */
 export async function testShippingSettings(req, res, next) {
     try {
-        const parsed = parseShiprocketInput(req.body || {});
+        const body = req.body || {};
+        const requestedProvider = String(body.provider || body.shippingProvider || '').trim().toLowerCase();
+        const isShadowfax = requestedProvider === 'shadowfax' || Boolean(body.shadowfax);
+
+        if (isShadowfax) {
+            const sfxInput = body.shadowfax && typeof body.shadowfax === 'object' ? body.shadowfax : body;
+            const parsed = parseShadowfaxInput(sfxInput);
+            if (parsed.error) return res.status(400).json({ success: false, message: parsed.error });
+            const saved = await BusinessSettings.findOne().select(SHIPPING_SELECT).lean();
+            const fx = saved?.shadowfax || {};
+
+            if (String(body.mode || '').toLowerCase() === 'flash') {
+                const apiToken = parsed.values.flashApiToken || fx.flashApiToken || process.env.SHADOWFAX_FLASH_API_TOKEN || '';
+                const baseUrl = parsed.values.flashBaseUrl ?? fx.flashBaseUrl ?? process.env.SHADOWFAX_FLASH_BASE_URL ?? '';
+                if (!apiToken) {
+                    return res.status(400).json({ success: false, message: 'Enter the Shadowfax Flash API token first' });
+                }
+                const probe = new ShadowfaxFlashProvider({ apiToken, baseUrl });
+                try {
+                    const result = await probe.testConnection();
+                    return sendResponse(res, 200, 'Connected to Shadowfax Flash', result);
+                } catch (err) {
+                    return res.status(400).json({ success: false, message: String(err.message || 'Could not connect to Shadowfax Flash').slice(0, 300) });
+                }
+            }
+
+            const apiToken = parsed.values.apiToken || fx.apiToken || process.env.SHADOWFAX_API_TOKEN || '';
+            const baseUrl = parsed.values.baseUrl ?? fx.baseUrl ?? process.env.SHADOWFAX_BASE_URL ?? '';
+            const pickupPincode = parsed.values.pickupPincode ?? fx.pickupPincode ?? process.env.SHADOWFAX_PICKUP_PINCODE ?? '';
+            if (!apiToken) {
+                return res.status(400).json({ success: false, message: 'Enter the Shadowfax API token first' });
+            }
+            const probe = new ShadowfaxProvider({ apiToken, baseUrl, pickupPincode });
+            try {
+                const result = await probe.testConnection();
+                return sendResponse(res, 200, 'Connected to Shadowfax', result);
+            } catch (err) {
+                return res.status(400).json({ success: false, message: String(err.message || 'Could not connect to Shadowfax').slice(0, 300) });
+            }
+        }
+
+        const srInput = body.shiprocket && typeof body.shiprocket === 'object' ? body.shiprocket : body;
+        const parsed = parseShiprocketInput(srInput);
         if (parsed.error) return res.status(400).json({ success: false, message: parsed.error });
-        const saved = await BusinessSettings.findOne().select(SHIPROCKET_SELECT).lean();
+        const saved = await BusinessSettings.findOne().select(SHIPPING_SELECT).lean();
         const email = parsed.values.email ?? saved?.shiprocket?.email ?? '';
         const password = parsed.values.password || saved?.shiprocket?.password || '';
         if (!email || !password) {

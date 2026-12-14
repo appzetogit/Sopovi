@@ -1,3 +1,4 @@
+import { useExportFilter } from "@store/components/admin/export/pageRequests"
 import { useState, useEffect, useMemo } from "react"
 import { 
   Search, 
@@ -136,6 +137,7 @@ export default function EarningAddonHistory() {
       item.offerTitle?.toLowerCase().includes(query)
     )
   }, [history, searchQuery])
+  useExportFilter(history, filteredHistory)
 
   const handleCredit = async () => {
     if (!selectedHistory) return

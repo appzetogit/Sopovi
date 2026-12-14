@@ -1,3 +1,4 @@
+import { useExportFilter } from "@store/components/admin/export/pageRequests"
 import { useState, useMemo, useEffect } from "react"
 import { Search, Download, ChevronDown, Filter, Star, RefreshCw, Calendar, Trash2, Eye, User, Mail, Phone, MessageSquare } from "lucide-react"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@store/components/ui/dropdown-menu"
@@ -122,6 +123,7 @@ export default function FeedbackExperienceReport() {
 
     return result
   }, [feedbackExperiences, searchQuery])
+  useExportFilter(feedbackExperiences, filteredFeedback)
 
   const handleReset = () => {
     setFilters({

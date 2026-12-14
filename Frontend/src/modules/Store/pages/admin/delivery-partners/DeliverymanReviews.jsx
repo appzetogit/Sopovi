@@ -1,3 +1,4 @@
+import { useExportFilter } from "@store/components/admin/export/pageRequests"
 import { useState, useMemo, useEffect } from "react"
 import { Search, Download, ChevronDown, Star, ArrowUpDown, Settings, FileText, FileSpreadsheet, Code, Check, Columns, Loader2, Eye } from "lucide-react"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@store/components/ui/dropdown-menu"
@@ -42,6 +43,7 @@ export default function DeliverymanReviews() {
       (review.deliverymanId && review.deliverymanId.toString().toLowerCase().includes(query))
     )
   }, [reviews, searchQuery])
+  useExportFilter(reviews, filteredReviews)
 
   const handleExport = (format) => {
     if (filteredReviews.length === 0) {

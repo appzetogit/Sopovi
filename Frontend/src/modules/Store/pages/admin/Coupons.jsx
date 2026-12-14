@@ -1,3 +1,4 @@
+import { useExportFilter } from "@store/components/admin/export/pageRequests"
 import { useState, useEffect, useMemo, useCallback, useRef } from "react"
 import { Check, ChevronDown, Search, X } from "lucide-react"
 import { adminAPI } from "@store/api"
@@ -515,6 +516,7 @@ export default function Coupons() {
       offer.couponCode?.toLowerCase().includes(query)
     )
   }, [offers, searchQuery])
+  useExportFilter(offers, filteredOffers)
 
   return (
     <div className="p-4 lg:p-6 bg-slate-50 min-h-screen">

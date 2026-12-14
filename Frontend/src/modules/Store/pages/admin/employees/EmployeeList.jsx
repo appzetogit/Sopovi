@@ -1,3 +1,4 @@
+import { useExportFilter } from "@store/components/admin/export/pageRequests"
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { LogOut, Plus, Search, Shield, Smartphone, Trash2, ToggleLeft, ToggleRight } from "lucide-react";
@@ -102,6 +103,7 @@ export default function EmployeeList() {
     const q = search.toLowerCase();
     return items.filter((it) => [it.name, it.email, it.phone].some((v) => String(v || "").toLowerCase().includes(q)));
   }, [items, search]);
+  useExportFilter(items, filtered)
 
   const handleCreate = async (e) => {
     e.preventDefault();

@@ -1,3 +1,4 @@
+import { useExportFilter } from "@store/components/admin/export/pageRequests"
 import { useState, useMemo, useEffect } from "react"
 import { Search, Wallet, Settings, Folder, Download, ChevronDown, FileText, FileSpreadsheet, Check, Columns, Loader2 } from "lucide-react"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@store/components/ui/dropdown-menu"
@@ -118,6 +119,7 @@ export default function DeliverymanBonus() {
       transaction.deliveryId?.toLowerCase().includes(query)
     )
   }, [transactions, searchQuery])
+  useExportFilter(transactions, filteredTransactions)
 
   const handleInputChange = (field, value) => {
     if (field === "amount") {

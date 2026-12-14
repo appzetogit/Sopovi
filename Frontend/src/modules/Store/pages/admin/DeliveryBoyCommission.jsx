@@ -1,3 +1,4 @@
+import { useExportFilter } from "@store/components/admin/export/pageRequests"
 import { useState, useMemo, useEffect } from "react"
 import { Search, Edit, Trash2, IndianRupee, Settings, Check, Columns, MapPin, Loader2 } from "lucide-react"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@store/components/ui/dialog"
@@ -50,6 +51,7 @@ export default function DeliveryBoyCommission() {
       (commission.maxDistance !== null && `${commission.minDistance}-${commission.maxDistance} km`.toLowerCase().includes(query))
     )
   }, [commissions, searchQuery])
+  useExportFilter(commissions, filteredCommissions)
 
   const getDistanceSlabLabel = (commission) => {
     const min = Number(commission.minDistance) || 0

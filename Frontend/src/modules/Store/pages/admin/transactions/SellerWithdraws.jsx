@@ -1,3 +1,4 @@
+import { useExportFilter } from "@store/components/admin/export/pageRequests"
 import { useState, useMemo, useEffect } from "react"
 import { Search, Download, ChevronDown, Eye, Settings, Building, ArrowUpDown, FileText, FileSpreadsheet, Code, Check, Columns, CheckCircle, XCircle, Loader2 } from "lucide-react"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@store/components/ui/dropdown-menu"
@@ -80,6 +81,7 @@ export default function SellerWithdraws() {
 
     return result
   }, [withdraws, searchQuery])
+  useExportFilter(withdraws, filteredWithdraws)
 
   const getStatusBadge = (status) => {
     if (status === "Approved") {

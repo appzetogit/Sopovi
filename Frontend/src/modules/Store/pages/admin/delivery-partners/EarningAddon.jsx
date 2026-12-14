@@ -1,4 +1,5 @@
-﻿import { useState, useEffect, useMemo } from "react"
+﻿import { useExportFilter } from "@store/components/admin/export/pageRequests"
+import { useState, useEffect, useMemo } from "react"
 import { Search, Plus, Edit, Trash2, ToggleLeft, ToggleRight, Settings, ArrowUpDown, Check, Columns, Package } from "lucide-react"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@store/components/ui/dropdown-menu"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@store/components/ui/dialog"
@@ -87,6 +88,7 @@ export default function EarningAddon() {
       addon.description?.toLowerCase().includes(query)
     )
   }, [earningAddons, searchQuery])
+  useExportFilter(earningAddons, filteredAddons)
 
   const handleOpenDialog = (addon = null) => {
     if (addon) {

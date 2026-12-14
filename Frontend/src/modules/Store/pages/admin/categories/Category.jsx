@@ -1,3 +1,4 @@
+import { useExportFilter } from "@store/components/admin/export/pageRequests"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { AnimatePresence, motion } from "framer-motion"
@@ -172,6 +173,7 @@ export default function Category() {
       )
     })
   }, [categories, searchQuery])
+  useExportFilter(categories, filteredCategories)
 
   const fetchCategories = async () => {
     try {

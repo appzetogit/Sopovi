@@ -444,7 +444,7 @@ export async function getSellers(query) {
         .sort(sort)
         .skip(skip)
         .limit(limit)
-        .select('sellerName slug location area city status channels ownerName ownerPhone primaryContactNumber zoneId profileImage coverImages menuImages rating totalRatings isActive')
+        .select('sellerName slug location area city status accountStatus channels ownerName ownerPhone ownerEmail primaryContactNumber zoneId profileImage coverImages menuImages rating totalRatings isActive createdAt')
         .populate('zoneId', 'name zoneName')
         .lean();
     const countPromise = Seller.countDocuments(filter);
@@ -1532,6 +1532,8 @@ export async function getCustomers(query = {}) {
     if (sortBy === 'name-asc') sort.name = 1;
     else if (sortBy === 'name-desc') sort.name = -1;
     else if (!needsOrderSort) sort.createdAt = -1;
+    // Customers saved in the same instant keep one order, so paging never repeats or skips one.
+    if (!needsOrderSort) sort._id = -1;
 
     let docs = [];
     let total = 0;
@@ -3670,7 +3672,7 @@ export async function getProducts(query) {
 
     const [list, total] = await Promise.all([
         Product.find(filter)
-            .sort({ createdAt: -1 })
+            .sort({ createdAt: -1, _id: -1 })
             .skip(skip)
             .limit(limit)
             .lean(),

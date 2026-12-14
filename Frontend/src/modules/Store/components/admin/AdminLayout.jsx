@@ -3,6 +3,7 @@ import { Outlet, useLocation } from "react-router-dom"
 import AdminSidebar from "./AdminSidebar"
 import AdminNavbar from "./AdminNavbar"
 import { useAdminPanel } from "./useAdminPanel"
+import ExcelDownloadButton from "./export/ExcelDownloadButton"
 import { API_BASE_URL } from "@store/api/config"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
@@ -95,6 +96,7 @@ export default function AdminLayout() {
           ref={mainContentRef}
           className="flex-1 min-h-0 w-full max-w-full overflow-x-hidden overflow-y-auto bg-neutral-100"
         >
+          <ExcelDownloadButton />
           {/* Pages load lazily. Keep the loading state inside the content area so the
               sidebar (and its scroll position) stays on screen while a page loads. */}
           <Suspense

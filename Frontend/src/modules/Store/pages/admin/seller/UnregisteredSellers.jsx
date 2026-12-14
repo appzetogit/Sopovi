@@ -1,3 +1,4 @@
+import { useExportFilter } from "@store/components/admin/export/pageRequests"
 import { useState, useMemo, useEffect, useRef } from "react";
 import {
   Search, Trash2, Building2, User, Phone, Mail, MapPin, Calendar, 
@@ -59,6 +60,7 @@ export default function UnregisteredSellers() {
 
     return filtered;
   }, [sellers, searchQuery]);
+  useExportFilter(sellers, filteredSellers)
 
   const handleDeleteClick = (seller) => {
     setSelectedForDelete(seller);

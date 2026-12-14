@@ -1,3 +1,4 @@
+import { useExportFilter } from "@store/components/admin/export/pageRequests"
 import { useState, useMemo, useEffect, useCallback, useRef } from "react"
 import { Search, CheckCircle2, XCircle, Eye, Clock, Loader2 } from "lucide-react"
 import { Card } from "@store/components/ui/card"
@@ -98,6 +99,7 @@ export default function ProductApproval() {
       request.approvalStatus?.toLowerCase().includes(query)
     )
   }, [productRequests, searchQuery])
+  useExportFilter(productRequests, filteredRequests)
 
   const totalRequests = filteredRequests.length
 

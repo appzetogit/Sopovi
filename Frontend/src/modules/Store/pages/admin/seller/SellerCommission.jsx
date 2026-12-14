@@ -1,3 +1,4 @@
+import { useExportFilter } from "@store/components/admin/export/pageRequests"
 import { useState, useMemo, useEffect } from "react"
 import { 
   Search, Plus, Edit, Trash2, ArrowUpDown, 
@@ -55,6 +56,7 @@ export default function SellerCommission() {
       commission.seller?.name?.toLowerCase().includes(query)
     )
   }, [commissions, searchQuery])
+  useExportFilter(commissions, filteredCommissions)
 
   const filteredSellers = useMemo(() => {
     if (!searchQuery.trim()) {

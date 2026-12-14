@@ -1,3 +1,4 @@
+import { useExportRows } from "@store/components/admin/export/pageRequests"
 import { useState, useMemo, useEffect, useRef } from "react"
 import { 
   Search, Filter, Eye, Check, X, UtensilsCrossed, ArrowUpDown, Loader2,
@@ -163,6 +164,7 @@ export default function JoiningRequest() {
 
     return filtered
   }, [currentRequests, searchQuery, filters])
+  useExportRows(filteredRequests)
 
   const clearFilters = () => {
     setFilters({

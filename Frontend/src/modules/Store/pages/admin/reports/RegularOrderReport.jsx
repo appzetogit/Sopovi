@@ -1,3 +1,4 @@
+import { useExportFilter } from "@store/components/admin/export/pageRequests"
 import { useMemo, useState, useEffect, useCallback } from "react"
 import { BarChart3, ChevronDown, Settings, FileText, FileSpreadsheet, Code, Loader2, Calendar } from "lucide-react"
 import { adminAPI } from "@store/api"
@@ -269,6 +270,7 @@ export default function RegularOrderReport() {
         .includes(q),
     )
   }, [orders, searchQuery, filters.zone, filters.customer])
+  useExportFilter(orders, filteredOrders)
 
   const handleExport = (format) => {
     if (filteredOrders.length === 0) {

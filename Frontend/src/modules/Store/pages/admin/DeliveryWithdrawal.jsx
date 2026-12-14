@@ -1,3 +1,4 @@
+import { useExportFilter } from "@store/components/admin/export/pageRequests"
 import { useState, useEffect, useMemo } from "react"
 import { Search, Wallet, Eye, CheckCircle, XCircle, Loader2, Package, QrCode } from "lucide-react"
 import { adminAPI } from "@store/api"
@@ -78,6 +79,7 @@ export default function DeliveryWithdrawal() {
         r.amount?.toString().includes(q)
     )
   }, [requests, searchQuery])
+  useExportFilter(requests, filteredRequests)
 
   const getStatusBadge = (status) => {
     if (status === "Approved" || status === "Processed") return "bg-green-100 text-green-700"

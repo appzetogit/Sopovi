@@ -1,3 +1,4 @@
+import { useExportFilter } from "@store/components/admin/export/pageRequests"
 import { useState, useMemo, useEffect } from "react"
 import { Search, Filter, Eye, Check, X, Package, ArrowUpDown, FileText, FileSpreadsheet, Loader2, Download, ExternalLink, Calendar, MapPin, CreditCard, User, Mail, Phone, Bike, FileCheck } from "lucide-react"
 import { adminAPI } from "@store/api"
@@ -109,6 +110,7 @@ export default function JoinRequest() {
 
     return result
   }, [requests, filters])
+  useExportFilter(requests, filteredRequests)
 
   const handleApprove = (request) => {
     setSelectedRequest(request)

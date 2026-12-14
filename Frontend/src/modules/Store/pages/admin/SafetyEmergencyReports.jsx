@@ -1,3 +1,4 @@
+import { useExportFilter } from "@store/components/admin/export/pageRequests"
 import { useState, useEffect, useMemo } from "react"
 import { Search, ArrowUpDown, Settings, Folder, ChevronDown, Eye, Trash2, AlertTriangle, Loader2 } from "lucide-react"
 import { toast } from "sonner"
@@ -138,6 +139,7 @@ export default function SafetyEmergencyReports() {
       report.message?.toLowerCase().includes(query)
     )
   }, [reports, searchQuery])
+  useExportFilter(reports, filteredReports)
 
   const getStatusBadge = (status) => {
     const statusConfig = {

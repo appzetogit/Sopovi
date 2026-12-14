@@ -92,7 +92,7 @@ router.use((req, res, next) => {
     if (req.path === '/security' || req.path.startsWith('/security/')) return next();
     return res.status(403).json({
         success: false,
-        message: 'Change your password before continuing. It no longer meets the password rule.',
+        message: 'Set a new password of your own before continuing.',
         data: { code: 'PASSWORD_CHANGE_REQUIRED' },
     });
 });
@@ -140,6 +140,7 @@ router.post('/sub-admins/:id/resubmit', staffController.resubmitStaff);
 router.get('/sub-admins/:id/sessions', securityController.staffSessionsController);
 router.post('/sub-admins/:id/force-logout', securityController.forceLogoutStaffController);
 router.post('/sub-admins/:id/reset-2fa', securityController.resetStaffTwoFactorController);
+router.post('/sub-admins/:id/password', securityController.setStaffPasswordController);
 
 // ----- Resellers / affiliates (Phase 7) -----
 router.get('/resellers', resellerController.listResellersController);

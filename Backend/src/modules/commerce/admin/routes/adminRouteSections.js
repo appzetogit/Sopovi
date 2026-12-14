@@ -34,7 +34,7 @@ export const resolveAccessFromRequest = (path = '', method = '') => {
     // checked in the service.
     if (path === '/security' || path.startsWith('/security/')) return at(ANY_ADMIN);
     // Signing a staff member out everywhere, resetting their 2FA: changing staff.
-    if (/^\/sub-admins\/[^/]+\/(force-logout|reset-2fa)$/.test(path)) return at('staff_management', 'edit');
+    if (/^\/sub-admins\/[^/]+\/(force-logout|reset-2fa|password)$/.test(path)) return at('staff_management', 'edit');
 
     // Resellers. Payouts use the payout permission; reversing commission is an approval.
     if (path.startsWith('/resellers/payouts')) return at('payouts', isGet ? 'view' : 'approve');

@@ -520,6 +520,7 @@ POST /api/v1/admin/spin/campaigns
 POST /api/v1/admin/sub-admins
 POST /api/v1/admin/sub-admins/:id/approve
 POST /api/v1/admin/sub-admins/:id/force-logout
+POST /api/v1/admin/sub-admins/:id/password
 POST /api/v1/admin/sub-admins/:id/reset-2fa
 POST /api/v1/admin/sub-admins/:id/resubmit
 POST /api/v1/admin/sub-admins/:id/return

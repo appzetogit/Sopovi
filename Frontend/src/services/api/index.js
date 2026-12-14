@@ -360,6 +360,8 @@ export const adminAPI = {
   getSecurityAlerts: (params = {}) => apiClient.get("/admin/security/alerts", { params, contextModule: "admin" }),
   getStaffSessions: (id) => apiClient.get(`/admin/sub-admins/${String(id)}/sessions`, { contextModule: "admin" }),
   forceLogoutStaff: (id) => apiClient.post(`/admin/sub-admins/${String(id)}/force-logout`, {}, { contextModule: "admin" }),
+  /** Owner: replaces a staff password. body: { password, mustChange } */
+  setStaffPassword: (id, body) => apiClient.post(`/admin/sub-admins/${String(id)}/password`, body, { contextModule: "admin" }),
   resetStaffTwoFactor: (id) => apiClient.post(`/admin/sub-admins/${String(id)}/reset-2fa`, {}, { contextModule: "admin" }),
   /** POST /auth/admin/forgot-password/request-otp – only accepts registered admin email */
   requestForgotPasswordOtp: (email) =>

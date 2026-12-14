@@ -35,4 +35,5 @@ export const securityAlertsController = run(async (req) => sec.getSecurityAlerts
 /* Staff (/admin/sub-admins/:id/...). */
 export const staffSessionsController = run(async (req) => sec.listStaffSessions(await actor(req), req.params.id), 'Sessions');
 export const forceLogoutStaffController = run(async (req) => sec.forceLogoutStaff(await actor(req), req.params.id), 'Signed out everywhere');
+export const setStaffPasswordController = run(async (req) => sec.setStaffPassword(await actor(req), req.params.id, req.body || {}), 'Password changed');
 export const resetStaffTwoFactorController = run(async (req) => sec.resetStaffTwoFactor(await actor(req), req.params.id), 'Two-step sign-in reset');

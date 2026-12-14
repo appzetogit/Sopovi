@@ -177,7 +177,7 @@ export default function SecurityPage() {
         {mustChange && (
           <p className="text-sm text-rose-700 bg-rose-50 rounded-lg px-3 py-2 flex items-start gap-2">
             <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
-            Your password no longer meets the rule. Change it to keep using the admin panel.
+            Set a new password of your own to keep using the admin panel.
           </p>
         )}
         <p className="text-xs text-slate-500">

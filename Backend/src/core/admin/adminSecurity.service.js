@@ -8,7 +8,7 @@ import { AdminSession } from './adminSession.model.js';
 import { RefreshToken } from '../refreshTokens/refreshToken.model.js';
 import { loadAdminAccess, hasPermission } from './adminAccess.js';
 import { revokeAdminSessions, isAdminSessionLive, ADMIN_SESSION_REVOKED_MESSAGE } from './adminSession.js';
-import { adminPasswordProblems } from './adminPassword.js';
+import { adminPasswordProblems, assertStrongAdminPassword } from './adminPassword.js';
 import { recordAudit, audited } from '../audit/audit.service.js';
 import { getAuditContext, setAuditActor } from '../audit/auditContext.js';
 import { signAccessToken, signRefreshToken } from '../auth/token.util.js';
@@ -524,6 +524,31 @@ async function resetStaffTwoFactor__impl(actor, id) {
 export const resetStaffTwoFactor = audited(resetStaffTwoFactor__impl, {
     action: 'staff.2fa_reset', section: 'staff_management', targetType: 'staff', idArg: 1,
     load: (id) => Admin.findById(id).select('name email security.twoFactorEnabled').lean(), label: (d) => d?.name || d?.email,
+});
+
+/**
+ * Owner: sets a staff member's password, e.g. when they forgot it. Passwords
+ * are stored only as a one-way hash, so an old one can never be shown; this
+ * replaces it, lifts any lockout and signs them out everywhere. `mustChange`
+ * makes them choose their own at the next sign-in.
+ */
+async function setStaffPassword__impl(actor, id, { password, mustChange = true } = {}) {
+    const target = await loadManagedStaff(actor, id, { ownerOnly: true });
+    if (target.isOwner) throw new ForbiddenError('An owner changes their own password on the Security page');
+    assertStrongAdminPassword(password);
+    const admin = await Admin.findById(target._id);
+    admin.password = password;
+    admin.set('security.mustChangePassword', mustChange !== false);
+    admin.set('security.passwordChangedAt', new Date());
+    admin.set('security.failedLogins', 0);
+    admin.set('security.lockedUntil', null);
+    await admin.save();
+    await revokeAdminSessions(target._id);
+    return { changed: true, mustChangePassword: mustChange !== false };
+}
+export const setStaffPassword = audited(setStaffPassword__impl, {
+    action: 'staff.password_set', section: 'staff_management', targetType: 'staff', idArg: 1,
+    load: (id) => Admin.findById(id).select('name email security.mustChangePassword security.passwordChangedAt').lean(), label: (d) => d?.name || d?.email,
 });
 
 export async function listStaffSessions(actor, id) {

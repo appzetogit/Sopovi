@@ -1,10 +1,11 @@
 import { useExportFilter } from "@store/components/admin/export/pageRequests"
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { LogOut, Plus, Search, Shield, Smartphone, Trash2, ToggleLeft, ToggleRight } from "lucide-react";
+import { KeyRound, LogOut, Plus, Search, Shield, Smartphone, Trash2, ToggleLeft, ToggleRight } from "lucide-react";
 import { toast } from "sonner";
 import { adminAPI } from "@store/api";
 import { useAdminBase } from "@store/components/admin/useAdminPanel";
+import StaffPasswordDialog, { LoginDetails, PasswordInput, passwordProblem } from "@store/components/admin/StaffPasswordDialog";
 import StaffScopeFields, { emptyScope, scopeSummary } from "@store/components/admin/StaffScopeFields";
 
 const SUBADMIN_EMAIL_REGEX = /^(?!.*\.\.)([A-Za-z0-9]+[._%+-]?)*[A-Za-z0-9]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}$/;
@@ -33,6 +34,8 @@ export default function EmployeeList() {
   const [me, setMe] = useState({ isOwner: false, canCreateStaff: false });
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
+  const [passwordFor, setPasswordFor] = useState(null); // staff whose password is being changed
+  const [login, setLogin] = useState(null); // login to hand over, shown once
 
   const validateForm = (payload) => {
     const nextErrors = {};
@@ -65,13 +68,8 @@ export default function EmployeeList() {
       nextErrors.roleId = "Choose a role.";
     }
 
-    if (!password) {
-      nextErrors.password = "Password is required.";
-    } else if (password.length < 8) {
-      nextErrors.password = "Password must be at least 8 characters.";
-    } else if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/\d/.test(password) || !/[^\w\s]/.test(password)) {
-      nextErrors.password = "Use uppercase, lowercase, number, and special character.";
-    }
+    const weak = passwordProblem(password);
+    if (weak) nextErrors.password = weak;
 
     return nextErrors;
   };
@@ -124,6 +122,7 @@ export default function EmployeeList() {
     try {
       await adminAPI.createSubAdmin(normalizedForm);
       toast.success("Staff ID created");
+      setLogin({ name: normalizedForm.name, email: normalizedForm.email, password: normalizedForm.password });
       setForm({ name: "", email: "", phone: "", password: "", roleId: "", reportsTo: "", scope: emptyScope() });
       setErrors({});
       await load();
@@ -229,17 +228,14 @@ export default function EmployeeList() {
           {errors.phone ? <p className="mt-1 text-xs text-red-600">{errors.phone}</p> : null}
         </div>
         <div>
-          <input
-            className={`border rounded-lg px-3 py-2 w-full ${errors.password ? "border-red-400" : ""}`}
-            placeholder="Password"
-            type="password"
+          <PasswordInput
             value={form.password}
-            onChange={(e) => {
-              setForm((p) => ({ ...p, password: e.target.value }));
+            error={errors.password}
+            onChange={(password) => {
+              setForm((p) => ({ ...p, password }));
               if (errors.password) setErrors((prev) => ({ ...prev, password: "" }));
             }}
           />
-          {errors.password ? <p className="mt-1 text-xs text-red-600">{errors.password}</p> : null}
         </div>
         <div>
           <select
@@ -305,13 +301,18 @@ export default function EmployeeList() {
                     {!item.isActive && <span className="rounded bg-slate-100 text-slate-600 px-2 py-0.5">Inactive</span>}
                   </div>
                 </div>
-                {item.canManage && <div className="flex items-center gap-2">
+                {item.canManage && <div className="flex flex-wrap items-center justify-end gap-2">
                   <Link to={`${adminBase}/employee-role?id=${item._id}`} className="inline-flex items-center gap-1 px-3 py-2 border rounded-lg text-sm">
                     <Shield className="w-4 h-4" /> Role & access
                   </Link>
                   <button onClick={() => forceLogout(item)} title="Sign this person out on every device" className="px-3 py-2 border rounded-lg text-sm inline-flex items-center gap-1">
                     <LogOut className="w-4 h-4" /> Sign out
                   </button>
+                  {me.isOwner && !item.isOwner && (
+                    <button onClick={() => setPasswordFor(item)} title="Set a new password and see it" className="px-3 py-2 border rounded-lg text-sm inline-flex items-center gap-1">
+                      <KeyRound className="w-4 h-4" /> Password
+                    </button>
+                  )}
                   {me.isOwner && item.security?.twoFactorEnabled && (
                     <button onClick={() => resetTwoFactor(item)} title="They set up two-step sign-in again at their next sign-in" className="px-3 py-2 border rounded-lg text-sm inline-flex items-center gap-1">
                       <Smartphone className="w-4 h-4" /> Reset 2FA
@@ -331,6 +332,9 @@ export default function EmployeeList() {
           </div>
         )}
       </div>
+
+      <StaffPasswordDialog staff={passwordFor} onClose={() => setPasswordFor(null)} onDone={setLogin} />
+      <LoginDetails login={login} onClose={() => setLogin(null)} />
     </div>
   );
 }

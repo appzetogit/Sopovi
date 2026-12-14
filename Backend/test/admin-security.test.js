@@ -269,3 +269,41 @@ test('an admin saved with old service names (quick, shop) can still change the p
     assert.equal(again.user.mustChangePassword, false);
     assert.equal((await call('GET', '/admin/sellers', as(again.accessToken))).status, 200);
 });
+
+test('the owner sets a staff password: it works at once, the old one and old sessions stop', async () => {
+    const owner = sessions.owner.accessToken;
+    const id = ids.kyc2;
+    const path = `/admin/sub-admins/${id}/password`;
+    const NEW = 'N3w!Pass-' + Date.now();
+    await db.collection('admins').updateOne({ _id: new mongoose.Types.ObjectId(id) }, {
+        $set: { isActive: true, 'security.twoFactorEnabled': false, 'security.failedLogins': 4, 'security.lockedUntil': new Date(Date.now() + 600000) },
+    });
+
+    // Only the owner, only a strong password, never their own or another owner's.
+    const opsToken = app.tokenFor('ADMIN', ids.ops, { adminType: 'sub_admin', sessionEpoch: (await db.collection('admins').findOne({ _id: new mongoose.Types.ObjectId(ids.ops) })).sessionEpoch || 0 });
+    assert.equal((await call('POST', path, { ...as(opsToken), body: { password: NEW } })).status, 403);
+    assert.equal((await call('POST', path, { ...as(owner), body: { password: 'weak' } })).status, 400);
+    assert.equal((await call('POST', `/admin/sub-admins/${ids.owner}/password`, { ...as(owner), body: { password: NEW } })).status, 400);
+
+    const before = await db.collection('admins').findOne({ _id: new mongoose.Types.ObjectId(id) });
+    const oldToken = app.tokenFor('ADMIN', id, { adminType: 'sub_admin', sessionEpoch: before.sessionEpoch || 0 });
+    const res = await call('POST', path, { ...as(owner), body: { password: NEW, mustChange: false } });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.ok(!JSON.stringify(res.body).includes(NEW), 'the password is not sent back');
+    assert.equal((await call('GET', '/admin/security', as(oldToken))).status, 401, 'signed out');
+
+    const saved = await db.collection('admins').findOne({ _id: new mongoose.Types.ObjectId(id) });
+    assert.match(saved.password, /^\$2[aby]\$/, 'stored as a hash only');
+    assert.equal(saved.security.lockedUntil, null);
+    assert.notEqual((await login('kyc2@sec.example', STRONG)).status, 200, 'the old password stopped working');
+    const s = await login('kyc2@sec.example', NEW);
+    assert.equal(s.status, 200, JSON.stringify(s.body));
+
+    const entry = await db.collection('audit_logs').findOne({ action: 'staff.password_set', 'target.id': String(id) });
+    assert.ok(entry, 'in the activity log');
+    assert.ok(!JSON.stringify(entry).includes(NEW) && !JSON.stringify(entry).includes('$2'), 'without the password or its hash');
+
+    // By default they must choose their own next time.
+    await call('POST', path, { ...as(owner), body: { password: NEW } });
+    assert.equal((await db.collection('admins').findOne({ _id: new mongoose.Types.ObjectId(id) })).security.mustChangePassword, true);
+});

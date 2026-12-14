@@ -2,7 +2,7 @@ import mongoose from 'mongoose';
 import { Order } from '../models/order.model.js';
 import { Seller } from '../../seller/models/seller.model.js';
 import { ValidationError, NotFoundError } from '../../../../core/auth/errors.js';
-import { getShippingProvider } from '../../delivery/services/shipping/index.js';
+import { getShippingProviderFor } from '../../delivery/services/shipping/index.js';
 import { buildPaginationOptions, buildPaginatedResult } from '../../../../utils/helpers.js';
 import { logger } from '../../../../utils/logger.js';
 import {
@@ -116,7 +116,7 @@ export async function trackShipmentAdmin(orderId, adminId) {
     const awb = order.shipment?.awb;
     if (!awb) throw new ValidationError('No courier shipment booked for this order');
 
-    const tracking = await getShippingProvider().trackShipment(awb);
+    const tracking = await getShippingProviderFor(order.shipment).trackShipment(awb);
     const currentStatus = String(tracking?.currentStatus || '').toLowerCase();
     const now = new Date();
     if (currentStatus) {
@@ -208,13 +208,13 @@ export async function syncActiveShipmentTracking({ limit = 100, staleMinutes = 2
 }
 
 /** Books the courier on the seller's behalf (same path the seller uses). */
-export async function bookShipmentAdmin(orderId, adminId) {
+export async function bookShipmentAdmin(orderId, adminId, { weightGrams } = {}) {
     const order = await loadStandardOrder(orderId);
     if (order.shipment?.awb) throw new ValidationError('A shipment is already booked for this order');
     if (!BOOKABLE_STATUSES.includes(order.orderStatus) || !canExposeOrderToSeller(order)) {
         throw new ValidationError(`A shipment cannot be booked for an order that is '${order.orderStatus}'`);
     }
-    return bookOrderShipment(order, { byRole: 'ADMIN', byId: adminId });
+    return bookOrderShipment(order, { byRole: 'ADMIN', byId: adminId, weightGrams });
 }
 
 /**
@@ -229,7 +229,7 @@ export async function cancelShipmentAdmin(orderId, adminId, reason = '') {
         throw new ValidationError(`Shipment is already ${s.status || order.orderStatus} and cannot be cancelled`);
     }
 
-    const provider = getShippingProvider();
+    const provider = getShippingProviderFor(s);
     const result = await provider.cancelShipment(s.providerOrderId || s.shipmentId);
     if (result && result.success === false) {
         throw new ValidationError(result.message || 'Courier refused the cancellation');

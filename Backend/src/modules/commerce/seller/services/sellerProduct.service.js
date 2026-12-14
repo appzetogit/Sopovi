@@ -145,6 +145,17 @@ const buildCatalogUpdate = (body = {}) => {
     }
     if (body.packSize !== undefined) update.packSize = toStr(body.packSize);
     if (body.sku !== undefined) update.sku = toStr(body.sku);
+    if (body.weightGrams !== undefined) {
+        if (body.weightGrams === null || body.weightGrams === '') {
+            update.weightGrams = null;
+        } else {
+            const grams = Math.round(Number(body.weightGrams));
+            if (!Number.isFinite(grams) || grams < 1 || grams > 50000) {
+                throw new ValidationError('Weight must be between 1 g and 50 kg');
+            }
+            update.weightGrams = grams;
+        }
+    }
     if (body.barcode !== undefined) update.barcode = toStr(body.barcode);
 
     if (body.expiryDate !== undefined) {

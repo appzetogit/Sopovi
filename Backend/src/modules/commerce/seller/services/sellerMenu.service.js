@@ -77,6 +77,7 @@ const buildMenuFromProducts = async (products = [], { channel = null, seller = u
             maxQtyPerOrder: product.maxQtyPerOrder ?? null,
             brand: product.brand || '',
             packSize: product.packSize || '',
+            weightGrams: product.weightGrams || null,
             sku: product.sku || '',
             barcode: product.barcode || '',
             expiryDate: product.expiryDate ?? null,

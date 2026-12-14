@@ -66,6 +66,12 @@ export const processMaintenanceJob = async (job) => {
         }
     }
 
+    if (type === 'FLASH_ORDER_SYNC') {
+        const { syncActiveFlashOrders } = await import('../../modules/commerce/delivery/services/shipping/shadowfaxFlash.service.js');
+        const results = await syncActiveFlashOrders();
+        if (results.due) logger.info(`[BullMQ:maintenance] FLASH_ORDER_SYNC complete: ${JSON.stringify(results)}`);
+    }
+
     if (type === 'PRODUCT_RECOMMENDATIONS_BUILD') {
         try {
             const { buildCoPurchaseRecommendations } = await import('../../modules/commerce/recommendations/services/recommendation.service.js');

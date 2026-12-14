@@ -1,4 +1,6 @@
+import crypto from 'crypto';
 import { ShippingProvider } from './shippingProvider.interface.js';
+import { resolveAmounts, resolveDestination, resolvePickup } from './bookingInput.js';
 import { logger } from '../../../../../utils/logger.js';
 
 /**
@@ -50,6 +52,8 @@ export class ShiprocketProvider extends ShippingProvider {
         this.fetch = fetchImpl || globalThis.fetch;
         this.token = null;
         this.tokenAt = 0;
+        /** Pickup nicknames known to exist in the account. */
+        this.pickupNicknames = null;
     }
 
     async authToken() {
@@ -126,34 +130,73 @@ export class ShiprocketProvider extends ShippingProvider {
     }
 
     /**
+     * The pickup nickname for a store, adding the store's address to the
+     * Shiprocket account the first time. Shiprocket collects from a saved
+     * nickname only, so every store needs its own; the address is part of the
+     * name, so a store that moves gets a new one.
+     */
+    async ensurePickupLocation(o, pickup) {
+        const address = { ...pickup, sellerId: String(o.sellerId || '') };
+        const hash = crypto.createHash('sha1').update(JSON.stringify(address)).digest('hex').slice(0, 10);
+        const label = pickup.name.replace(/[^A-Za-z0-9 ]/g, '').trim().slice(0, 22).trim() || 'Store';
+        const nickname = `${label} ${hash}`;
+        if (!this.pickupNicknames?.has(nickname)) {
+            const body = await this.call('GET', '/settings/company/pickup');
+            this.pickupNicknames = new Set((body?.data?.shipping_address || []).map((p) => String(p.pickup_location || '')));
+        }
+        if (this.pickupNicknames.has(nickname)) return nickname;
+        await this.call('POST', '/settings/company/addpickup', {
+            pickup_location: nickname,
+            name: pickup.name || 'Store',
+            email: o.sellerEmail || this.email,
+            phone: pickup.phone,
+            // Their first address line takes 80 characters; the rest goes in the second.
+            address: pickup.address.slice(0, 80),
+            address_2: pickup.address.slice(80, 160),
+            city: pickup.city,
+            state: pickup.state,
+            country: 'India',
+            pin_code: pickup.pincode,
+        });
+        this.pickupNicknames.add(nickname);
+        return nickname;
+    }
+
+    /**
      * Creates the order in Shiprocket, assigns an AWB (Shiprocket picks the
      * courier by the account's rules), then asks for a pickup and a label.
      */
     async createShipment(o) {
-        const addr = o.deliveryAddress || {};
         const items = (o.items || []).map((i, n) => ({
             name: i.name,
             sku: i.sku || `${i.itemId || 'item'}-${n}`,
             units: Number(i.quantity) || 1,
             selling_price: Number(i.price) || 0,
         }));
+        const { total, isCod, cod } = resolveAmounts(o, items.reduce((s, i) => s + i.selling_price * i.units, 0));
+        const dest = resolveDestination(o);
+        const pickupLocation = o.sellerAddress
+            ? await this.ensurePickupLocation(o, resolvePickup(o))
+            : this.pickupLocation;
         const created = await this.call('POST', '/orders/create/adhoc', {
             order_id: String(o.orderId),
             order_date: new Date().toISOString().slice(0, 16).replace('T', ' '),
-            pickup_location: this.pickupLocation,
-            billing_customer_name: o.customerName || addr.fullName || addr.name || 'Customer',
+            pickup_location: pickupLocation,
+            billing_customer_name: dest.name,
             billing_last_name: '',
-            billing_address: [addr.street, addr.additionalDetails].filter(Boolean).join(', '),
-            billing_city: addr.city,
-            billing_pincode: String(addr.zipCode || o.destPincode || ''),
-            billing_state: addr.state,
+            billing_address: dest.address,
+            billing_city: dest.city,
+            billing_pincode: dest.pincode,
+            billing_state: dest.state,
             billing_country: 'India',
-            billing_email: o.customerEmail || '',
-            billing_phone: String(o.customerPhone || addr.phone || '').replace(/\D/g, '').slice(-10),
+            // Shiprocket requires one; customers who signed up by phone have none.
+            billing_email: o.customerEmail || this.email,
+            billing_phone: dest.phone,
             shipping_is_billing: true,
             order_items: items,
-            payment_method: o.paymentMethod === 'cash' ? 'COD' : 'Prepaid',
-            sub_total: Number(o.subTotal) || items.reduce((s, i) => s + i.selling_price * i.units, 0),
+            payment_method: isCod ? 'COD' : 'Prepaid',
+            // Shiprocket does no sums: this is what it collects on a COD parcel.
+            sub_total: isCod ? cod : total,
             length: 20,
             breadth: 15,
             height: 10,
@@ -254,7 +297,8 @@ export class ShiprocketProvider extends ShippingProvider {
         const track = data.shipment_track?.[0] || {};
         const raw = String(track.current_status || '').toUpperCase();
         const activities = data.shipment_track_activities || [];
-        const currentStatus = STATUS_MAP[raw] || (raw ? raw.toLowerCase().replace(/\s+/g, '_') : 'in_transit');
+        // No status yet (just booked) is not 'in transit': that would tell the customer it has shipped.
+        const currentStatus = STATUS_MAP[raw] || raw.toLowerCase().replace(/\s+/g, '_');
         // NDR details: Shiprocket reports attempts on the track and the reason in the activity.
         const ndrActs = activities.filter((a) => /undelivered|ndr|attempt/i.test(`${a['sr-status-label'] || ''} ${a.status || ''} ${a.activity || ''}`));
         const ndr = currentStatus === 'undelivered' || ndrActs.length

@@ -9,6 +9,13 @@ import mongoose from 'mongoose';
 process.env.JWT_ACCESS_SECRET ||= 'test-access-secret';
 process.env.JWT_REFRESH_SECRET ||= 'test-refresh-secret';
 
+// A developer's .env can hold a real courier login. Tests must never book with
+// it, and dotenv leaves a variable alone once it is set, even to ''.
+process.env.SHIPPING_PROVIDER = 'mock';
+for (const key of ['SHIPROCKET_EMAIL', 'SHIPROCKET_PASSWORD', 'SHADOWFAX_API_TOKEN', 'SHADOWFAX_FLASH_API_TOKEN', 'SHADOWFAX_FLASH_WEBHOOK_SECRET']) {
+    process.env[key] = '';
+}
+
 const { startDb, stopDb } = await import('./db.js');
 
 let server;

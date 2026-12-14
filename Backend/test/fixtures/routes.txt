@@ -561,6 +561,8 @@ POST /api/v1/delivery/support-tickets
 POST /api/v1/delivery/wallet/deposit/order
 POST /api/v1/delivery/wallet/deposit/verify
 POST /api/v1/delivery/wallet/withdraw
+POST /api/v1/delivery/webhooks/shadowfax-express
+POST /api/v1/delivery/webhooks/shadowfax-flash
 POST /api/v1/fcm-tokens/mobile/save
 POST /api/v1/fcm-tokens/save
 POST /api/v1/fcm-tokens/test

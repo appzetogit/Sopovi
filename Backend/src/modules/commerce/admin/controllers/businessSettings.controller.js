@@ -365,6 +365,7 @@ const shippingSettingsView = async () => {
         active,
         source,
         selectedProvider: resolveSelectedProvider(),
+        savedProvider: doc?.shippingProvider || 'auto',
         shiprocket: {
             enabled: s.enabled !== false,
             email: s.email || '',

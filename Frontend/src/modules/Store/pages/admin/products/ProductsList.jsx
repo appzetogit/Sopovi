@@ -35,6 +35,7 @@ const createProductForm = () => ({
   name: "",
   price: "",
   otherPrice: "",
+  weightGrams: "",
   variants: [],
   description: "",
   image: "",
@@ -220,6 +221,7 @@ export default function ProductsList() {
             categoryName: f.categoryName || "",
             price: getProductDisplayPrice(f),
             otherPrice: getProductDisplayOtherPrice(f),
+            weightGrams: f.weightGrams || "",
             variants: getProductVariants(f),
             // Full variant records (sku, attributes, stock...) for the variant editor.
             rawVariants: Array.isArray(f.variants) ? f.variants : Array.isArray(f.variations) ? f.variations : [],
@@ -413,6 +415,7 @@ export default function ProductsList() {
       name: String(food.name || ""),
       price: String(food.price || ""),
       otherPrice: String(food.otherPrice || ""),
+      weightGrams: String(food.weightGrams || ""),
       variants: (food.rawVariants?.length ? food.rawVariants : getProductVariants(food)).map(createVariantDraft),
       description: String(food.description || ""),
       image: String(food.image || ""),
@@ -569,6 +572,7 @@ export default function ProductsList() {
         name: productForm.name.trim(),
         price: hasVariants ? undefined : parsedPrice,
         otherPrice: hasVariants ? 0 : parsedOtherPrice,
+        weightGrams: productForm.weightGrams === "" ? null : Number(productForm.weightGrams),
         variants: variantPayload,
         description: productForm.description.trim(),
         image: imageUrl,
@@ -1302,6 +1306,20 @@ export default function ProductsList() {
                   className="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-sm bg-white disabled:bg-slate-100 disabled:text-slate-400"
                 />
                 <p className="mt-1 text-xs text-slate-500">Shown with strikethrough when higher than selling price.</p>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Packed weight (grams)</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="50000"
+                  step="1"
+                  value={productForm.weightGrams}
+                  onChange={(e) => setProductForm((prev) => ({ ...prev, weightGrams: e.target.value }))}
+                  placeholder="500"
+                  className="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-sm bg-white"
+                />
+                <p className="mt-1 text-xs text-slate-500">One unit with packing. Couriers charge by it; left empty, 500 g is used.</p>
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Upload Images</label>

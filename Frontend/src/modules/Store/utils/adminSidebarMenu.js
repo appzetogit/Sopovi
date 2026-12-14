@@ -118,6 +118,7 @@ const adminSidebarMenuTemplate = [
       { type: "link", label: "Returns", panels: SHOP, path: "/returns", icon: "Package" },
       { type: "link", label: "NDR Queue", panels: SHOP, path: "/shipments/ndr", icon: "AlertTriangle" },
       { type: "link", label: "RTO Queue", panels: SHOP, path: "/shipments/rto", icon: "RotateCcw" },
+      { type: "link", label: "Courier Settings", path: "/courier-settings", icon: "Settings" },
       { type: "link", label: "COD Remittances", panels: SHOP, path: "/cod-remittances", icon: "Banknote" },
       { type: "link", label: "Checkouts", path: "/checkouts", icon: "Layers" },
     ],

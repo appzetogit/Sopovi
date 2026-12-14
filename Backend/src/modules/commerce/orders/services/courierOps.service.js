@@ -10,7 +10,7 @@ import { Seller } from '../../seller/models/seller.model.js';
 import { DeliveryWallet } from '../../delivery/models/deliveryWallet.model.js';
 import { DeliveryCashDeposit } from '../../delivery/models/deliveryCashDeposit.model.js';
 import { ValidationError, NotFoundError } from '../../../../core/auth/errors.js';
-import { getShippingProvider } from '../../delivery/services/shipping/index.js';
+import { getShippingProviderFor } from '../../delivery/services/shipping/index.js';
 import { buildPaginationOptions, buildPaginatedResult } from '../../../../utils/helpers.js';
 import { logger } from '../../../../utils/logger.js';
 import { buildOrderIdentityFilter, notifyOwnerSafely } from './order.helpers.js';
@@ -156,7 +156,7 @@ export async function ndrActionAdmin(orderId, adminId, body = {}) {
                 if (body[k]) params[k] = String(body[k]).slice(0, 300);
             }
         } else if (body.comments) params.comments = String(body.comments).slice(0, 300);
-        const result = await getShippingProvider().ndrAction(params);
+        const result = await getShippingProviderFor(s).ndrAction(params);
         if (result && result.success === false) throw new ValidationError(result.message || 'Courier refused the NDR action');
         Object.assign(entry, params);
         delete entry.awb;

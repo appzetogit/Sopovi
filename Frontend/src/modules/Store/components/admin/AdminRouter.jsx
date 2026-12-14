@@ -76,6 +76,7 @@ const CodRemittanceDetail = lazy(() => import("@store/pages/admin/cod/CodRemitta
 const Checkouts = lazy(() => import("@store/pages/admin/checkouts/Checkouts"));
 const CheckoutDetail = lazy(() => import("@store/pages/admin/checkouts/CheckoutDetail"));
 const Shipments = lazy(() => import("@store/pages/admin/shipments/Shipments"));
+const CourierSettings = lazy(() => import("@store/pages/admin/shipments/CourierSettings"));
 const Returns = lazy(() => import("@store/pages/admin/returns/Returns"));
 const SpinCampaigns = lazy(() => import("@store/pages/admin/spin/SpinCampaigns"));
 const PaymentReconciliation = lazy(() => import("@store/pages/admin/payments/PaymentReconciliation"));
@@ -360,6 +361,7 @@ export default function AdminRouter() {
             <Route path="first-order-claims" element={<FirstOrderClaims />} />
             <Route path="push-campaigns" element={<PushCampaigns />} />
             <Route path="shipments" element={<Shipments />} />
+            <Route path="courier-settings" element={<CourierSettings />} />
             <Route path="shipments/ndr" element={<NdrQueue />} />
             <Route path="shipments/rto" element={<RtoQueue />} />
             <Route path="cod-remittances" element={<CodRemittances />} />

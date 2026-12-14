@@ -17,6 +17,7 @@ import {
   isRiderDeliveredOrder,
   waitingForRiderFilter,
 } from './order-dispatch.service.js';
+import { cancelHyperlocalOrderIfAny, hasActiveHyperlocal } from '../../delivery/services/shipping/shadowfaxFlash.service.js';
 import { assertCashLimitAllows, runDeliveryAcceptedEffects } from './order-delivery.service.js';
 
 /**
@@ -88,7 +89,7 @@ export async function assignOrdersToRider({ riderId, orderIds, adminId }) {
   }
 
   const orders = await Order.find({ _id: { $in: ids.map(oid) } })
-    .select('orderId orderStatus fulfilmentMode dispatch payment paymentMethod')
+    .select('orderId order_id orderStatus fulfilmentMode dispatch hyperlocal payment paymentMethod')
     .lean();
   const byId = new Map(orders.map((o) => [String(o._id), o]));
 
@@ -102,7 +103,7 @@ export async function assignOrdersToRider({ riderId, orderIds, adminId }) {
       failed.push({ orderId: id, reason: `${orderLabel(o)} is a Shop order; the courier delivers it` });
     } else if (!RIDER_ASSIGNABLE_STATUSES.includes(o.orderStatus)) {
       failed.push({ orderId: id, reason: `${orderLabel(o)} can't take a rider now (${o.orderStatus.replace(/_/g, ' ')})` });
-    } else if (o.dispatch?.status === 'accepted') {
+    } else if (o.dispatch?.status === 'accepted' && !hasActiveHyperlocal(o)) {
       const same = String(o.dispatch.deliveryPartnerId) === String(riderId);
       failed.push({ orderId: id, reason: same ? `${orderLabel(o)} is already with ${riderName(rider)}` : `${orderLabel(o)} already has a rider` });
     } else {
@@ -125,11 +126,22 @@ export async function assignOrdersToRider({ riderId, orderIds, adminId }) {
   const now = new Date();
   const assigned = [];
   for (const o of candidates) {
+    // The admin's rider replaces a Shadowfax one: call theirs off first, or two riders turn up.
+    const withShadowfax = hasActiveHyperlocal(o);
+    if (withShadowfax) {
+      const cancelled = await cancelHyperlocalOrderIfAny(o, 'Reassigned to our own rider', 'Seller');
+      if (!cancelled?.success) {
+        failed.push({ orderId: String(o._id), reason: `${orderLabel(o)} is with a Shadowfax rider who could not be cancelled` });
+        continue;
+      }
+    }
     const claimed = await Order.findOneAndUpdate(
       {
         _id: o._id,
         orderStatus: { $in: RIDER_ASSIGNABLE_STATUSES },
-        'dispatch.status': { $in: ['unassigned', 'assigned'] },
+        ...(withShadowfax
+          ? { 'dispatch.deliveryPartnerId': null }
+          : { 'dispatch.status': { $in: ['unassigned', 'assigned'] } }),
       },
       {
         $set: {

@@ -3692,6 +3692,7 @@ export async function getProducts(query) {
         categoryName: f.categoryName || '',
         name: f.name,
         description: f.description || '',
+        weightGrams: f.weightGrams || null,
         price: getProductDisplayPrice(f),
         otherPrice: getProductDisplayOtherPrice(f),
         variants: serializeProductVariants(f.variants, { product: f }),
@@ -3920,6 +3921,7 @@ function buildAdminCatalogFields(body = {}) {
         packSize: typeof body.packSize === 'string' ? body.packSize.trim() : undefined,
         mrp,
         gstRate: num(body.gstRate, { max: 100 }),
+        weightGrams: num(body.weightGrams, { min: 1, max: 50000 }),
         maxQtyPerOrder: num(body.maxQtyPerOrder, { min: 1 }),
         tags: body.tags === undefined
             ? undefined

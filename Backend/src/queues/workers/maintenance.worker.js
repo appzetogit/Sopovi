@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { Worker, Queue } from 'bullmq';
 import { config } from '../../config/env.js';
 import { logger } from '../../utils/logger.js';
+import { prepareWorker } from '../prepareWorker.js';
 import { getBullMQConnection } from '../connection.js';
 import { MAINTENANCE_QUEUE } from '../queue.constants.js';
 import { processMaintenanceJob } from '../processors/maintenance.processor.js';
@@ -17,6 +18,8 @@ const startMaintenanceWorker = async () => {
         logger.error('Maintenance worker: Redis connection unavailable. Exiting.');
         process.exit(1);
     }
+
+    await prepareWorker();
 
     const worker = new Worker(MAINTENANCE_QUEUE, processMaintenanceJob, {
         connection,
@@ -100,6 +103,16 @@ const startMaintenanceWorker = async () => {
         {
             repeat: { pattern: '*/30 * * * *' },
             jobId: 'shipment_tracking_sync_job'
+        }
+    );
+
+    // Shadowfax riders on Quick orders (every 2 minutes): catches callbacks that never came.
+    await maintenanceQueue.add(
+        'FLASH_ORDER_SYNC',
+        { type: 'FLASH_ORDER_SYNC' },
+        {
+            repeat: { pattern: '*/2 * * * *' },
+            jobId: 'flash_order_sync_job'
         }
     );
 

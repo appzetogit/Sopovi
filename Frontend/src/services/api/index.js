@@ -1040,6 +1040,10 @@ export const adminAPI = {
     apiClient.get("/admin/reports/delivery-sla/export", { params, responseType: "blob", contextModule: "admin" }),
   getCommissionReport: (params = {}) =>
     apiClient.get("/admin/reports/commission", { params, contextModule: "admin" }),
+  /** Courier logins and which courier is used (owner only). Saved secrets are never returned. */
+  getShippingSettings: () => apiClient.get("/admin/shipping-settings", { contextModule: "admin" }),
+  updateShippingSettings: (body) => apiClient.put("/admin/shipping-settings", body, { contextModule: "admin" }),
+  testShippingSettings: (body) => apiClient.post("/admin/shipping-settings/test", body, { contextModule: "admin" }),
   /** Courier (standard) orders with their shipment. */
   getShipments: (params = {}) =>
     apiClient.get("/admin/shipments", { params, contextModule: "admin" }),

@@ -86,6 +86,8 @@ const productSchema = new mongoose.Schema(
         brand: { type: String, trim: true, default: '' },
         /** What one unit is: "500 g", "1 L", "pack of 6". Free text, since packs are not standard. */
         packSize: { type: String, trim: true, default: '' },
+        /** Packed weight of one unit in grams, for courier bookings. Null: taken from packSize, else 500 g. */
+        weightGrams: { type: Number, min: 1, max: 50000, default: null },
         /**
          * The seller's own stock-keeping code.
          *

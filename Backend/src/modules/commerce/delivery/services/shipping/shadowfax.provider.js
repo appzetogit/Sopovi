@@ -1,4 +1,5 @@
 import { ShippingProvider } from './shippingProvider.interface.js';
+import { phone10, resolveAmounts, resolveDestination, resolvePickup } from './bookingInput.js';
 import { logger } from '../../../../../utils/logger.js';
 
 /**
@@ -49,7 +50,15 @@ const STATUS_MAP = {
 };
 
 const kg = (grams) => Math.max(0.1, (Number(grams) || 500) / 1000);
-const phone10 = (v) => String(v || '').replace(/\D/g, '').slice(-10);
+
+/** Their status text in any spelling ("OUT_FOR_DELIVERY", "Out for delivery") -> ours, or '' when unknown. */
+const statusKey = (v) => String(v || '').trim().toUpperCase().replace(/[\s_-]+/g, ' ');
+const STATUS_BY_KEY = new Map(Object.entries(STATUS_MAP).map(([k, v]) => [statusKey(k), v]));
+const OUR_STATUSES = new Set(Object.values(STATUS_MAP));
+export const normalizeShadowfaxStatus = (value) => {
+    const ours = String(value || '').trim().toLowerCase();
+    return STATUS_BY_KEY.get(statusKey(value)) || (OUR_STATUSES.has(ours) ? ours : '');
+};
 
 const formatErrorDetails = (body, status) => {
     if (body?.errors && typeof body.errors === 'object') {
@@ -158,48 +167,53 @@ export class ShadowfaxProvider extends ShippingProvider {
     }
 
     async createShipment(o) {
-        const addr = o.deliveryAddress || {};
         const items = (o.items || []).map((i, n) => ({
             sku_name: i.name || `Item ${n + 1}`,
             sku_id: i.sku || `${i.itemId || 'item'}-${n}`,
             quantity: Number(i.quantity) || 1,
             price: Number(i.price) || 0,
         }));
-        const subTotal = Number(o.subTotal) || items.reduce((s, i) => s + i.price * i.quantity, 0);
-        const isCod = String(o.paymentMethod || '').toLowerCase() === 'cash';
-        const destPin = String(addr.zipCode || o.destPincode || '');
-        const pickupPin = String(o.originPincode || this.pickupPincode || '560001');
+        const { total, cod, isCod } = resolveAmounts(o, items.reduce((s, i) => s + i.price * i.quantity, 0));
+        const dest = resolveDestination(o);
+        const pickup = resolvePickup(o, {
+            name: this.pickupLocation,
+            phone: this.pickupPhone,
+            address: this.pickupAddress,
+            city: this.pickupCity,
+            state: this.pickupState,
+            pincode: this.pickupPincode,
+        });
 
         const payload = {
             order_details: {
                 client_order_id: String(o.orderId),
                 payment_mode: isCod ? 'cod' : 'prepaid',
-                cod_amount: isCod ? subTotal : 0,
-                total_amount: subTotal,
+                cod_amount: cod,
+                total_amount: total,
                 weight: Math.max(100, Number(o.weightGrams) || 500),
             },
             customer_details: {
-                name: o.customerName || addr.fullName || addr.name || 'Customer',
-                phone: phone10(o.customerPhone || addr.phone),
-                address_line_1: [addr.street, addr.additionalDetails].filter(Boolean).join(', ') || 'Customer Address',
-                city: addr.city || '',
-                state: addr.state || '',
-                pincode: destPin,
+                name: dest.name,
+                phone: dest.phone,
+                address_line_1: dest.address,
+                city: dest.city,
+                state: dest.state,
+                pincode: dest.pincode,
             },
             pickup_details: {
-                name: o.sellerName || this.pickupLocation,
-                phone: phone10(o.sellerPhone || this.pickupPhone || '9000000000'),
-                address_line_1: o.sellerAddress?.addressLine1 || this.pickupAddress || this.pickupLocation,
-                city: o.sellerAddress?.city || this.pickupCity || addr.city || '',
-                state: o.sellerAddress?.state || this.pickupState || addr.state || '',
-                pincode: pickupPin,
+                name: pickup.name || this.pickupLocation,
+                phone: pickup.phone,
+                address_line_1: pickup.address,
+                city: pickup.city,
+                state: pickup.state,
+                pincode: pickup.pincode,
             },
             return_details: {
                 return_type: 'origin',
-                address_line_1: o.sellerAddress?.addressLine1 || this.pickupAddress || this.pickupLocation,
-                city: o.sellerAddress?.city || this.pickupCity || addr.city || '',
-                state: o.sellerAddress?.state || this.pickupState || addr.state || '',
-                pincode: pickupPin,
+                address_line_1: pickup.address,
+                city: pickup.city,
+                state: pickup.state,
+                pincode: pickup.pincode,
             },
             product_details: items,
         };
@@ -232,66 +246,27 @@ export class ShadowfaxProvider extends ShippingProvider {
         return { success: true, message: 'Shipment cancelled with Shadowfax' };
     }
 
+    /**
+     * Off: the address this used (/v3/clients/pickup_orders/) does not exist on
+     * Shadowfax's server. They do have /v3/clients/requests, but its body is
+     * only in their partner docs; build the booking from those, then turn it on.
+     * Until then an approved return tells the admin to arrange the pickup.
+     */
     get supportsReturns() {
-        return true;
-    }
-
-    async createReturnShipment(r) {
-        const from = r.pickupAddress || {};
-        const to = r.sellerAddress || {};
-        const items = (r.items || []).map((i, n) => ({
-            sku_name: i.name || `Item ${n + 1}`,
-            sku_id: i.sku || `${i.itemId || 'item'}-${n}`,
-            quantity: Number(i.quantity) || 1,
-            price: Number(i.price) || 0,
-        }));
-        const subTotal = Number(r.subTotal) || items.reduce((s, i) => s + i.price * i.quantity, 0);
-
-        const body = await this.call('POST', '/v3/clients/pickup_orders/', {
-            order_details: {
-                client_order_id: String(r.returnId),
-                total_amount: subTotal,
-                weight: Math.max(100, Number(r.weightGrams) || 500),
-            },
-            customer_details: {
-                name: r.customerName || from.fullName || from.name || 'Customer',
-                phone: phone10(r.customerPhone || from.phone),
-                address_line_1: [from.street, from.additionalDetails].filter(Boolean).join(', ') || 'Customer Address',
-                city: from.city || '',
-                state: from.state || '',
-                pincode: String(from.zipCode || ''),
-            },
-            return_details: {
-                name: r.sellerName || this.pickupLocation,
-                phone: phone10(r.sellerPhone || this.pickupPhone || '9000000000'),
-                address_line_1: to.addressLine1 || to.address || this.pickupAddress || this.pickupLocation,
-                city: to.city || this.pickupCity || '',
-                state: to.state || this.pickupState || '',
-                pincode: String(r.sellerPincode || this.pickupPincode || ''),
-            },
-            sku_details: items,
-        });
-
-        const data = body?.data || body;
-        return {
-            shipmentId: String(data?.id || data?.pickup_request_id || data?.awb_number || ''),
-            providerOrderId: String(data?.client_order_id || r.returnId),
-            awb: String(data?.awb_number || data?.awb || ''),
-            courierName: 'Shadowfax',
-            provider: this.name,
-        };
+        return false;
     }
 
     async trackShipment(awb) {
         const body = await this.call('GET', `/v3/clients/orders/${encodeURIComponent(awb)}/track/`);
         const data = body?.data || body;
-        const raw = String(data?.current_status || data?.status || data?.state || '').toUpperCase();
+        const raw = String(data?.current_status || data?.status || data?.state || '').trim();
         const activities = Array.isArray(data?.tracking_events)
             ? data.tracking_events
             : Array.isArray(data?.pickup_request_state_histories)
                 ? data.pickup_request_state_histories
                 : [];
-        const currentStatus = STATUS_MAP[raw] || (raw ? raw.toLowerCase().replace(/\s+/g, '_') : 'in_transit');
+        // No status yet (just booked) is not 'in transit': that would tell the customer it has shipped.
+        const currentStatus = normalizeShadowfaxStatus(raw) || raw.toLowerCase().replace(/\s+/g, '_');
 
         const ndrActs = activities.filter((a) => /undelivered|ndr|attempt|failed/i.test(`${a.status || ''} ${a.state || ''} ${a.remarks || a.activity || ''}`));
         const ndr = currentStatus === 'undelivered' || ndrActs.length

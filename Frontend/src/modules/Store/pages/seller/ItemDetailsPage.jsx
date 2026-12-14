@@ -97,6 +97,7 @@ export default function ItemDetailsPage() {
   const [foodType, setFoodType] = useState(null)
   const [basePrice, setBasePrice] = useState("")
   const [otherPrice, setOtherPrice] = useState("")
+  const [weightGrams, setWeightGrams] = useState("")
   const [variants, setVariants] = useState([])
   const [preparationTime, setPreparationTime] = useState("")
   const [gst, setGst] = useState("5.0")
@@ -186,6 +187,7 @@ export default function ItemDetailsPage() {
     setBasePrice(itemVariants.length === 0 ? item.price?.toString() || "" : "")
     setOtherPrice(itemVariants.length === 0 ? item.otherPrice?.toString() || "" : "")
     setPreparationTime(item.preparationTime || "")
+    setWeightGrams(item.weightGrams ? String(item.weightGrams) : "")
     setGst(item.gst?.toString() || "5.0")
     setIsRecommended(item.isRecommended || false)
     setIsInStock(item.isAvailable !== false)
@@ -738,6 +740,7 @@ export default function ItemDetailsPage() {
           description: itemDescription.trim(),
           price: hasVariants ? undefined : parsedBasePrice,
           otherPrice: hasVariants ? 0 : parsedOtherPrice,
+          weightGrams: weightGrams ? Number(weightGrams) : null,
           variants: variantPayload,
           channels: { quick: effectiveProdChannels.quick, shop: effectiveProdChannels.shop },
           stock: channelDraftToPayload(prodStock),
@@ -768,6 +771,7 @@ export default function ItemDetailsPage() {
           description: itemDescription.trim(),
           price: hasVariants ? undefined : parsedBasePrice,
           otherPrice: hasVariants ? 0 : parsedOtherPrice,
+          weightGrams: weightGrams ? Number(weightGrams) : null,
           variants: variantPayload,
           channels: { quick: effectiveProdChannels.quick, shop: effectiveProdChannels.shop },
           stock: channelDraftToPayload(prodStock),
@@ -1071,6 +1075,21 @@ export default function ItemDetailsPage() {
                 {descriptionLength} / {maxDescriptionLength}
               </span>
             </div>
+          </div>
+
+          {/* Packed weight, for courier charges */}
+          <div>
+            <label htmlFor="item-weight" className="block text-sm font-medium text-gray-900 mb-2">Packed weight (grams)</label>
+            <input
+              id="item-weight"
+              type="text"
+              inputMode="numeric"
+              value={weightGrams}
+              onChange={(e) => setWeightGrams(e.target.value.replace(/\D/g, "").slice(0, 5))}
+              placeholder="500"
+              className="w-full px-4 py-3 border border-gray-300 rounded-lg text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            />
+            <p className="mt-1 text-xs text-gray-500">One unit with packing. Couriers charge by weight; left empty, 500 g is used.</p>
           </div>
 
           {/* Item Price */}

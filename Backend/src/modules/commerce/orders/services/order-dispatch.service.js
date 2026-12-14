@@ -20,7 +20,7 @@ import {
 } from './order.helpers.js';
 import { fetchDrivingRoute } from '../utils/googleMaps.js';
 import { parseGeoPoint } from '../../shared/geo.utils.js';
-import { dispatchQuickOrderViaShadowfax } from '../../delivery/services/shipping/shadowfaxFlash.service.js';
+import { dispatchQuickOrderViaShadowfax, hasActiveHyperlocal } from '../../delivery/services/shipping/shadowfaxFlash.service.js';
 
 /**
  * Resolve seller â†’ customer road distance once per dispatch broadcast.
@@ -865,6 +865,9 @@ export async function resendDeliveryNotificationSeller(orderId, sellerId) {
     throw new ValidationError(`Cannot resend notification for order in status: ${order.orderStatus}`);
   }
 
+  if (hasActiveHyperlocal(order)) {
+    throw new ValidationError('A Shadowfax rider is already booked for this order.');
+  }
   if (order.dispatch?.status === 'accepted') {
     throw new ValidationError('A delivery partner has already accepted this order.');
   }
@@ -892,6 +895,9 @@ export async function resendDeliveryNotificationAdmin(orderId) {
     throw new ValidationError(`Cannot resend notification for order in status: ${order.orderStatus}`);
   }
 
+  if (hasActiveHyperlocal(order)) {
+    throw new ValidationError('A Shadowfax rider is already booked for this order.');
+  }
   if (order.dispatch?.status === 'accepted') {
     throw new ValidationError('A delivery partner has already accepted this order. Please use Deassign & Resend instead.');
   }

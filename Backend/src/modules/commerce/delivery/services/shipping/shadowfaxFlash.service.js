@@ -1,8 +1,9 @@
 import crypto from 'crypto';
 import { Order } from '../../../orders/models/order.model.js';
 import { Seller } from '../../../seller/models/seller.model.js';
-import { getQuickHyperlocalProvider, getShippingProvider, resolveShadowfaxFlashConfig } from './index.js';
-import { isStatusAdvance, notifyOwnerSafely } from '../../../orders/services/order.helpers.js';
+import { getQuickHyperlocalProvider, getShadowfaxWebhookSecret, getShippingProviderFor } from './index.js';
+import { normalizeShadowfaxStatus } from './shadowfax.provider.js';
+import { isStatusAdvance, notifyOwnerSafely, notifyOwnersSafely } from '../../../orders/services/order.helpers.js';
 import { parseGeoPoint } from '../../../shared/geo.utils.js';
 import { logger } from '../../../../../utils/logger.js';
 
@@ -13,6 +14,22 @@ const FLASH_TO_ORDER_STATUS = {
     DELIVERED: 'delivered',
 };
 
+/** Shadowfax gave the order up: CANCELLED, CANCELED, CANCELLED_BY_..., REJECTED. */
+const isFlashCancelled = (status) => /^(CANCEL|REJECTED)/.test(String(status || ''));
+const FLASH_DONE = ['DELIVERED', 'CANCELLED'];
+const isOrderCancelled = (order) => String(order?.orderStatus || '').includes('cancel');
+
+/** Whether a Shadowfax rider is booked for this order and still on it. */
+export function hasActiveHyperlocal(order) {
+    const h = order?.hyperlocal;
+    return Boolean(h?.sfxOrderId) && !h.releasedAt && !FLASH_DONE.includes(h.status) && !isFlashCancelled(h.status);
+}
+
+const alertAdmins = (order, title, body) => notifyOwnersSafely(
+    [{ ownerType: 'ADMIN', ownerId: 'GLOBAL' }],
+    { title, body, data: { type: 'admin_alert_hyperlocal', orderId: String(order._id) } },
+).catch(() => {});
+
 /**
  * Attempts to dispatch a Quick Commerce order via Shadowfax Flash when enabled.
  * Returns null if Flash is not configured/enabled or if pickup/drop coordinates
@@ -21,6 +38,8 @@ const FLASH_TO_ORDER_STATUS = {
 export async function dispatchQuickOrderViaShadowfax(order) {
     const flash = getQuickHyperlocalProvider();
     if (!flash || !order || String(order.fulfilmentMode || 'quick') === 'standard') return null;
+    // Given up by Shadowfax once: from here the store's own riders take it.
+    if (order.hyperlocal?.releasedAt || isFlashCancelled(order.hyperlocal?.status)) return null;
     if (order.hyperlocal?.sfxOrderId) return order.hyperlocal;
     if (order.dispatch?.deliveryPartnerId) return null;
 
@@ -80,22 +99,80 @@ export async function dispatchQuickOrderViaShadowfax(order) {
     return hyperlocal;
 }
 
+/**
+ * Calls off the Shadowfax rider, if one is booked. Never throws: cancelling the
+ * order must go through even when Shadowfax is down, so a failure is reported
+ * to the admins instead, who can call Shadowfax before the rider arrives.
+ * @returns {Promise<{ success: boolean } | null>} null when there was nothing to cancel
+ */
 export async function cancelHyperlocalOrderIfAny(order, reason = 'Order cancelled', user = 'Seller') {
-    const sfxOrderId = order?.hyperlocal?.sfxOrderId;
-    if (!sfxOrderId) return null;
-    const flash = getQuickHyperlocalProvider();
-    if (!flash) return null;
+    if (!hasActiveHyperlocal(order)) return null;
+    const { sfxOrderId } = order.hyperlocal;
     try {
-        const res = await flash.cancelOrder(sfxOrderId, { reason, user });
+        const flash = getQuickHyperlocalProvider();
+        if (!flash) throw new Error('Shadowfax Flash is switched off');
+        await flash.cancelOrder(sfxOrderId, { reason, user });
+        const now = new Date();
         await Order.updateOne(
             { _id: order._id },
-            { $set: { 'hyperlocal.status': 'CANCELLED', 'hyperlocal.cancelledAt': new Date() } },
+            { $set: { 'hyperlocal.status': 'CANCELLED', 'hyperlocal.cancelledAt': now, 'hyperlocal.releasedAt': now } },
         );
-        return res;
+        return { success: true };
     } catch (err) {
-        logger.warn(`Shadowfax Flash cancel failed for ${sfxOrderId}: ${err.message}`);
-        return null;
+        logger.error(`Shadowfax Flash cancel failed for ${sfxOrderId}: ${err.message}`);
+        await alertAdmins(
+            order,
+            'Shadowfax rider not cancelled',
+            `Order ${order.order_id || order._id}: the Shadowfax booking ${sfxOrderId} could not be cancelled. Please call Shadowfax.`,
+        );
+        return { success: false };
     }
+}
+
+/**
+ * Shadowfax cancelled its side. Before pickup the order goes back to dispatch
+ * for the store's own riders; after pickup the goods are with their rider, so
+ * the admins are told instead.
+ */
+async function releaseHyperlocal(order, rawStatus) {
+    const now = new Date();
+    const beforePickup = isStatusAdvance(order.orderStatus, 'picked_up');
+    const set = { 'hyperlocal.status': rawStatus, 'hyperlocal.releasedAt': now, 'hyperlocal.lastWebhookAt': now };
+    const change = { $set: set };
+    if (beforePickup) {
+        set['dispatch.status'] = 'unassigned';
+        set['dispatch.deliveryPartnerId'] = null;
+        change.$unset = { 'dispatch.assignedAt': '', 'dispatch.acceptedAt': '', 'dispatch.dispatchingAt': '' };
+        change.$push = {
+            statusHistory: {
+                at: now,
+                byRole: 'SYSTEM',
+                from: order.orderStatus,
+                to: order.orderStatus,
+                note: `Shadowfax cancelled its rider (${order.hyperlocal.sfxOrderId}); looking for another rider`,
+            },
+        };
+    }
+    const claimed = await Order.updateOne(
+        { _id: order._id, orderStatus: order.orderStatus, 'hyperlocal.releasedAt': { $exists: false } },
+        change,
+    );
+    if (!claimed.modifiedCount) return { updated: false, reason: 'already_released' };
+
+    await alertAdmins(
+        order,
+        'Shadowfax cancelled a delivery',
+        beforePickup
+            ? `Order ${order.order_id || order._id} is being offered to your own riders.`
+            : `Order ${order.order_id || order._id} was already picked up. Contact Shadowfax about the goods.`,
+    );
+    if (beforePickup) {
+        const { tryAutoAssign } = await import('../../../orders/services/order-dispatch.service.js');
+        await tryAutoAssign(order._id).catch((err) => {
+            logger.warn(`Re-dispatch of ${order._id} after a Shadowfax cancellation failed: ${err.message}`);
+        });
+    }
+    return { updated: true, orderId: String(order._id), status: rawStatus, released: true };
 }
 
 export async function syncShadowfaxFlashOrder(orderId) {
@@ -111,23 +188,67 @@ export async function syncShadowfaxFlashOrder(orderId) {
     });
 }
 
+/**
+ * Reads live status for Shadowfax riders still on an order, so a callback that
+ * never arrived does not leave it stuck. Shadowfax does not resend them.
+ */
+export async function syncActiveFlashOrders({ limit = 50, staleMinutes = 3, now = new Date() } = {}) {
+    if (!getQuickHyperlocalProvider()) return { due: 0, synced: 0, failed: 0 };
+    const staleBefore = new Date(now.getTime() - staleMinutes * 60_000);
+    const due = await Order.find({
+        'hyperlocal.sfxOrderId': { $exists: true, $nin: [null, ''] },
+        'hyperlocal.releasedAt': { $exists: false },
+        'hyperlocal.status': { $nin: FLASH_DONE },
+        orderStatus: { $nin: ['delivered', 'cancelled_by_user', 'cancelled_by_seller', 'cancelled_by_admin'] },
+        $and: [
+            { 'hyperlocal.dispatchedAt': { $lt: staleBefore } },
+            { $or: [{ 'hyperlocal.lastSyncedAt': { $exists: false } }, { 'hyperlocal.lastSyncedAt': { $lt: staleBefore } }] },
+        ],
+    }).sort({ 'hyperlocal.lastSyncedAt': 1 }).limit(limit).select('_id').lean();
+
+    let synced = 0;
+    let failed = 0;
+    for (const { _id } of due) {
+        await Order.updateOne({ _id }, { $set: { 'hyperlocal.lastSyncedAt': now } });
+        try {
+            await syncShadowfaxFlashOrder(_id);
+            synced++;
+        } catch (err) {
+            failed++;
+            logger.warn(`Shadowfax Flash status for ${_id} failed: ${err.message}`);
+        }
+    }
+    return { due: due.length, synced, failed };
+}
+
+/**
+ * Callbacks can deliver an order and mark its cash collected, so one without
+ * the right secret is refused, and so is every one while no secret is set
+ * (tracking still updates from our own polling).
+ */
 function verifyWebhookSecret(headers = {}) {
-    const { config } = resolveShadowfaxFlashConfig();
-    const expected = String(config?.webhookSecret || process.env.SHADOWFAX_FLASH_WEBHOOK_SECRET || '').trim();
-    if (!expected) return true;
+    const expected = getShadowfaxWebhookSecret();
+    if (!expected) {
+        logger.warn('Shadowfax callback refused: no webhook secret is set in Courier Settings');
+        return false;
+    }
     const raw = String(
         headers['x-shadowfax-secret']
         || headers['x-webhook-secret']
         || headers['authorization']?.replace(/^(Bearer|Token)\s+/i, '')
         || ''
     ).trim();
-    if (raw.length !== expected.length) return false;
-    return crypto.timingSafeEqual(Buffer.from(raw), Buffer.from(expected));
+    const digest = (v) => crypto.createHash('sha256').update(v).digest();
+    return crypto.timingSafeEqual(digest(raw), digest(expected));
 }
 
 export async function applyShadowfaxFlashStatus(order, payload = {}) {
     const rawStatus = String(payload.status || payload.order_status || '').trim().toUpperCase();
     if (!rawStatus) return { updated: false, reason: 'missing_status' };
+    if (order.hyperlocal?.releasedAt) return { updated: false, reason: 'no_longer_with_shadowfax' };
+    if (isFlashCancelled(rawStatus) && !isOrderCancelled(order) && order.orderStatus !== 'delivered') {
+        return releaseHyperlocal(order, rawStatus);
+    }
 
     const now = new Date();
     const rider = payload.rider_details || payload.rider || {};
@@ -171,7 +292,8 @@ export async function applyShadowfaxFlashStatus(order, payload = {}) {
         await Order.updateOne({ _id: order._id }, { $set: { 'dispatch.status': 'accepted', 'dispatch.acceptedAt': now } });
     }
 
-    if (order.userId && (rawStatus === 'ALLOTTED' || rawStatus === 'DISPATCHED')) {
+    // Once per step: callbacks and our own polling can report the same status.
+    if (order.userId && order.hyperlocal?.status !== rawStatus && (rawStatus === 'ALLOTTED' || rawStatus === 'DISPATCHED')) {
         notifyOwnerSafely(
             { ownerType: 'USER', ownerId: String(order.userId) },
             {
@@ -198,11 +320,12 @@ export async function handleShadowfaxFlashWebhook(payload = {}, headers = {}) {
     const or = [];
     if (sfxOrderId) or.push({ 'hyperlocal.sfxOrderId': sfxOrderId });
     if (clientOrderId) {
-        or.push({ 'hyperlocal.clientOrderId': clientOrderId }, { order_id: clientOrderId });
+        or.push({ 'hyperlocal.clientOrderId': clientOrderId });
     }
     if (!or.length) return { ignored: true, reason: 'missing_order_identifier' };
 
-    const order = await Order.findOne({ $or: or });
+    // Only orders we actually booked with them.
+    const order = await Order.findOne({ 'hyperlocal.sfxOrderId': { $exists: true, $nin: [null, ''] }, $or: or });
     if (!order) return { ignored: true, reason: 'order_not_found' };
     return applyShadowfaxFlashStatus(order, payload);
 }
@@ -220,17 +343,26 @@ export async function handleShadowfaxExpressWebhook(payload = {}, headers = {}) 
     const clientOrderId = String(payload.client_order_id || '').trim();
     const or = [];
     if (awb) or.push({ 'shipment.awb': awb });
-    if (clientOrderId) or.push({ 'shipment.providerOrderId': clientOrderId }, { order_id: clientOrderId });
+    if (clientOrderId) or.push({ 'shipment.providerOrderId': clientOrderId });
     if (!or.length) return { ignored: true, reason: 'missing_awb' };
 
-    const order = await Order.findOne({ $or: or });
+    // Only parcels we actually booked with them.
+    const order = await Order.findOne({ 'shipment.provider': 'shadowfax', 'shipment.awb': { $nin: [null, ''] }, $or: or });
     if (!order) return { ignored: true, reason: 'order_not_found' };
 
-    const provider = getShippingProvider();
-    const tracking = awb && provider?.name === 'shadowfax'
-        ? await provider.trackShipment(awb).catch(() => null)
-        : null;
-    const rawStatus = String(tracking?.currentStatus || payload.status || payload.current_status || '').toLowerCase().replace(/\s+/g, '_');
+    let tracking = null;
+    try {
+        tracking = await getShippingProviderFor(order.shipment).trackShipment(order.shipment.awb);
+    } catch (err) {
+        logger.warn(`Shadowfax tracking for ${order.shipment.awb} failed, using the callback's status: ${err.message}`);
+    }
+    const reported = tracking?.currentStatus || payload.status || payload.current_status || '';
+    const rawStatus = normalizeShadowfaxStatus(reported);
+    if (!rawStatus) {
+        logger.warn(`Shadowfax sent an unknown status '${String(reported).slice(0, 60)}' for ${order.shipment.awb}`);
+        return { ignored: true, reason: 'unknown_status' };
+    }
+    const cancelled = isOrderCancelled(order);
     const now = new Date();
     if (rawStatus) {
         await Order.updateOne(
@@ -240,9 +372,9 @@ export async function handleShadowfaxExpressWebhook(payload = {}, headers = {}) 
     }
     if (tracking) {
         const { captureTrackingEvents } = await import('../../../orders/services/courierOps.service.js');
-        await captureTrackingEvents(order._id, awb || order.shipment?.awb, tracking).catch(() => {});
+        await captureTrackingEvents(order._id, order.shipment.awb, tracking).catch(() => {});
     }
-    if (['picked_up', 'in_transit', 'out_for_delivery'].includes(rawStatus) && isStatusAdvance(order.orderStatus, 'picked_up')) {
+    if (!cancelled && ['picked_up', 'in_transit', 'out_for_delivery'].includes(rawStatus) && isStatusAdvance(order.orderStatus, 'picked_up')) {
         await Order.updateOne(
             { _id: order._id, orderStatus: order.orderStatus },
             {
@@ -251,7 +383,7 @@ export async function handleShadowfaxExpressWebhook(payload = {}, headers = {}) 
             },
         );
     }
-    if (rawStatus === 'delivered' && isStatusAdvance(order.orderStatus, 'delivered')) {
+    if (!cancelled && rawStatus === 'delivered' && isStatusAdvance(order.orderStatus, 'delivered')) {
         const { markOrderDeliveredAdmin } = await import('../../../orders/services/order.service.js');
         await markOrderDeliveredAdmin(String(order._id), null, `Shadowfax webhook delivered (${awb})`, { source: 'courier' }).catch(() => {});
     }

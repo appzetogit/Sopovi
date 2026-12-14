@@ -3,6 +3,7 @@ import { ShiprocketProvider } from './shiprocket.provider.js';
 import { ShadowfaxProvider } from './shadowfax.provider.js';
 import { ShadowfaxFlashProvider } from './shadowfaxFlash.provider.js';
 import { BusinessSettings, SHIPPING_SELECT } from '../../../admin/models/businessSettings.model.js';
+import { ValidationError } from '../../../../../core/auth/errors.js';
 import { logger } from '../../../../../utils/logger.js';
 
 let provider = null;
@@ -104,6 +105,33 @@ export function resolveSelectedProvider() {
     return 'auto';
 }
 
+/** One instance per courier login, so a login token is reused until the login changes. */
+const instances = new Map(); // courier name -> { key, instance }
+const instanceFor = (name, config, create) => {
+    const key = JSON.stringify(config);
+    const hit = instances.get(name);
+    if (hit?.key === key) return hit.instance;
+    const instance = create();
+    instances.set(name, { key, instance });
+    return instance;
+};
+const shiprocketFor = (c) => instanceFor('shiprocket', c, () => new ShiprocketProvider({
+    email: c.email,
+    password: c.password,
+    pickupLocation: c.pickupLocation,
+    pickupPincode: c.pickupPincode,
+}));
+const shadowfaxFor = (c) => instanceFor('shadowfax', c, () => new ShadowfaxProvider({
+    apiToken: c.apiToken,
+    baseUrl: c.baseUrl,
+    pickupLocation: c.pickupLocation,
+    pickupPincode: c.pickupPincode,
+    pickupPhone: c.pickupPhone,
+    pickupAddress: c.pickupAddress,
+    pickupCity: c.pickupCity,
+    pickupState: c.pickupState,
+}));
+
 function build() {
     const preference = resolveSelectedProvider();
     if (preference === 'mock') {
@@ -128,43 +156,9 @@ function build() {
         chosen = srReady ? 'shiprocket' : sfxReady ? 'shadowfax' : 'mock';
     }
 
-    if (chosen === 'shiprocket') {
-        const key = JSON.stringify(['shiprocket', sr.config.email, sr.config.password, sr.config.pickupLocation, sr.config.pickupPincode]);
-        if (provider && key === builtFrom) return provider;
-        builtFrom = key;
-        provider = new ShiprocketProvider({
-            email: sr.config.email,
-            password: sr.config.password,
-            pickupLocation: sr.config.pickupLocation,
-            pickupPincode: sr.config.pickupPincode,
-        });
-        return provider;
-    }
-
-    if (chosen === 'shadowfax') {
-        const key = JSON.stringify([
-            'shadowfax',
-            sfx.config.apiToken,
-            sfx.config.baseUrl,
-            sfx.config.pickupLocation,
-            sfx.config.pickupPincode,
-            sfx.config.pickupPhone,
-            sfx.config.pickupAddress,
-            sfx.config.pickupCity,
-            sfx.config.pickupState,
-        ]);
-        if (provider && key === builtFrom) return provider;
-        builtFrom = key;
-        provider = new ShadowfaxProvider({
-            apiToken: sfx.config.apiToken,
-            baseUrl: sfx.config.baseUrl,
-            pickupLocation: sfx.config.pickupLocation,
-            pickupPincode: sfx.config.pickupPincode,
-            pickupPhone: sfx.config.pickupPhone,
-            pickupAddress: sfx.config.pickupAddress,
-            pickupCity: sfx.config.pickupCity,
-            pickupState: sfx.config.pickupState,
-        });
+    if (chosen !== 'mock') {
+        provider = chosen === 'shiprocket' ? shiprocketFor(sr.config) : shadowfaxFor(sfx.config);
+        builtFrom = chosen;
         return provider;
     }
 
@@ -206,6 +200,35 @@ function buildFlash() {
 export function getShippingProvider() {
     if (overridden) return provider;
     return build();
+}
+
+/**
+ * The courier a parcel was booked with, to track, cancel or act on it. New
+ * bookings may have moved to another courier since, and that one knows nothing
+ * of this parcel. A courier switched off for new bookings still answers here.
+ */
+export function getShippingProviderFor(shipment) {
+    const active = getShippingProvider();
+    const name = String(shipment?.provider || (/^mock/i.test(shipment?.courierName || '') ? 'mock' : ''));
+    if (!name || active.name === name) return active;
+    if (name === 'mock' || String(process.env.SHIPPING_PROVIDER || '').trim().toLowerCase() === 'mock') {
+        mock ||= new MockShippingProvider();
+        return mock;
+    }
+    if (name === 'shiprocket') {
+        const { config } = resolveShiprocketConfig();
+        if (config) return shiprocketFor(config);
+    }
+    if (name === 'shadowfax') {
+        const { config } = resolveShadowfaxConfig();
+        if (config) return shadowfaxFor(config);
+    }
+    throw new ValidationError(`This parcel was booked with ${shipment?.courierName || name}, whose login is no longer saved. Add it again in Courier Settings.`);
+}
+
+/** The secret Shadowfax must send with its callbacks; '' means none is set and callbacks are refused. */
+export function getShadowfaxWebhookSecret() {
+    return String(adminShadowfax?.flashWebhookSecret || process.env.SHADOWFAX_FLASH_WEBHOOK_SECRET || '').trim();
 }
 
 /**

@@ -45,7 +45,7 @@ const fakeShadowfaxFetch = async (url, opts = {}) => {
         return json(200, { message: 'Success', data: [{ pincode: '560001', serviceable: true, estimated_days: 2 }] });
     }
     if (u.endsWith('/v3/clients/orders/')) {
-        if (body?.customer_details?.pincode === '000000') {
+        if (body?.customer_details?.pincode === '799999') {
             return json(200, { message: 'Failure', errors: { pincode: ['Unserviceable pincode'] } });
         }
         return json(200, {
@@ -60,9 +60,6 @@ const fakeShadowfaxFetch = async (url, opts = {}) => {
     }
     if (u.endsWith('/v3/clients/orders/cancel/')) {
         return json(200, { message: 'Success' });
-    }
-    if (u.endsWith('/v3/clients/pickup_orders/')) {
-        return json(200, { message: 'Success', data: { id: 7766, client_order_id: body.order_details.client_order_id, awb_number: 'SFR987654' } });
     }
     if (u.includes('/v3/clients/orders/') && u.endsWith('/track/')) {
         return json(200, {
@@ -185,7 +182,8 @@ test('ShadowfaxProvider handles Express forward, logical Failure, tracking/NDR, 
     await assert.rejects(
         () => provider.createShipment({
             orderId: 'ORD-BAD',
-            deliveryAddress: { street: 'Bad', city: 'Bengaluru', state: 'KA', zipCode: '000000' },
+            customerPhone: '9876543210',
+            deliveryAddress: { street: 'Bad', city: 'Bengaluru', state: 'KA', zipCode: '799999' },
             items: [{ name: 'Tee', quantity: 1, price: 599 }],
         }),
         /Unserviceable pincode/,
@@ -199,16 +197,8 @@ test('ShadowfaxProvider handles Express forward, logical Failure, tracking/NDR, 
     const ndr = await provider.ndrAction({ awb: 'SF1234567890', action: 'reattempt', deferredDate: '2026-12-12' });
     assert.equal(ndr.success, true);
 
-    const ret = await provider.createReturnShipment({
-        returnId: 'RET-1',
-        customerName: 'Asha',
-        customerPhone: '9876543210',
-        pickupAddress: { street: '12 MG Road', city: 'Bengaluru', state: 'KA', zipCode: '560034' },
-        sellerName: 'Sopovi Express',
-        sellerPincode: '560001',
-        items: [{ name: 'Tee', quantity: 1, price: 599 }],
-    });
-    assert.equal(ret.awb, 'SFR987654');
+    // Their return API is not confirmed, so returns are not offered (see the provider).
+    assert.equal(provider.supportsReturns, false);
 
     const cancelled = await provider.cancelShipment('ORD-SFX-1');
     assert.equal(cancelled.success, true);

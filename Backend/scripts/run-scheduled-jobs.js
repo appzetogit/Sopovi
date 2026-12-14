@@ -15,6 +15,7 @@ let stuckOrderInterval = null;
 let pushCampaignInterval = null;
 let recommendationsInterval = null;
 let trackingSyncInterval = null;
+let flashSyncInterval = null;
 
 const shutdown = async (signal) => {
     logger.info(`${signal} received, stopping scheduled jobs`);
@@ -26,6 +27,7 @@ const shutdown = async (signal) => {
     if (pushCampaignInterval) clearInterval(pushCampaignInterval);
     if (recommendationsInterval) clearInterval(recommendationsInterval);
     if (trackingSyncInterval) clearInterval(trackingSyncInterval);
+    if (flashSyncInterval) clearInterval(flashSyncInterval);
 
     try {
         await disconnectDB();
@@ -119,6 +121,16 @@ const start = async () => {
             }
         };
 
+        // Shadowfax riders on Quick orders (the BullMQ worker runs it every 2 minutes).
+        const runFlashSync = async () => {
+            try {
+                const { syncActiveFlashOrders } = await import('../src/modules/commerce/delivery/services/shipping/shadowfaxFlash.service.js');
+                await syncActiveFlashOrders();
+            } catch (err) {
+                logger.error(`Shadowfax Flash sync error: ${err.message}`);
+            }
+        };
+
         // Co-purchase pairs for "Frequently bought together" (the BullMQ worker runs it at 02:30).
         const runRecommendations = async () => {
             try {
@@ -157,6 +169,7 @@ const start = async () => {
         void runPushCampaigns();
         await runRecommendations();
         recommendationsInterval = setInterval(runRecommendations, 24 * 60 * 60 * 1000);
+        flashSyncInterval = setInterval(runFlashSync, 2 * 60 * 1000);
         trackingSyncInterval = setInterval(runTrackingSync, 30 * 60 * 1000);
 
         logger.info('Scheduled jobs runner started');

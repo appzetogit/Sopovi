@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { Worker } from 'bullmq';
 import { config } from '../../config/env.js';
 import { logger } from '../../utils/logger.js';
+import { prepareWorker } from '../prepareWorker.js';
 import { getBullMQConnection } from '../connection.js';
 import { ORDER_QUEUE } from '../queue.constants.js';
 import { processOrderJob } from '../processors/order.processor.js';
@@ -11,7 +12,7 @@ const defaultJobOptions = {
     backoff: { type: 'exponential', delay: 1000 }
 };
 
-const startOrderWorker = () => {
+const startOrderWorker = async () => {
     if (!config.bullmqEnabled) {
         logger.info('BullMQ is disabled. Order worker not started.');
         return null;
@@ -21,6 +22,7 @@ const startOrderWorker = () => {
         logger.error('Order worker: Redis connection unavailable. Exiting.');
         process.exit(1);
     }
+    await prepareWorker();
     const worker = new Worker(ORDER_QUEUE, processOrderJob, {
         connection,
         concurrency: 5,
@@ -33,7 +35,7 @@ const startOrderWorker = () => {
     return worker;
 };
 
-const worker = startOrderWorker();
+const worker = await startOrderWorker();
 if (worker) {
     const shutdown = async () => {
         await worker.close();

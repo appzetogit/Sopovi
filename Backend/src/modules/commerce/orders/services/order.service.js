@@ -11,7 +11,7 @@ import mongoose from 'mongoose';
 import { Order, DispatchSettings } from '../models/order.model.js';
 // import { paymentSnapshotFromOrder } from './orderPaymentLedger.service.js';
 import { logger } from '../../../../utils/logger.js';
-import { cancelHyperlocalOrderIfAny } from '../../delivery/services/shipping/shadowfaxFlash.service.js';
+import { cancelHyperlocalOrderIfAny, hasActiveHyperlocal } from '../../delivery/services/shipping/shadowfaxFlash.service.js';
 import { User } from '../../../../core/users/user.model.js';
 import { Product } from '../../admin/models/product.model.js';
 import { orderFulfilmentModeFilter } from '../../admin/validators/adminPanel.validator.js';
@@ -83,7 +83,8 @@ import {
   isStatusAdvance,
   STATUS_PRIORITY,
 } from './order.helpers.js';
-import { getShippingProvider } from '../../delivery/services/shipping/index.js';
+import { getShippingProvider, getShippingProviderFor } from '../../delivery/services/shipping/index.js';
+import { orderWeightGrams, parseWeightOverride } from './shipmentWeight.js';
 
 
 
@@ -484,6 +485,7 @@ async function expireUnacceptedOrders(filter = {}) {
 
     if (!updated) continue;
 
+    await cancelHyperlocalOrderIfAny(updated, "Not accepted by the store", "Seller");
     await restoreOrderStock(updated);
 
     try {
@@ -2810,6 +2812,8 @@ export async function assignDeliveryPartnerAdmin(
 ) {
   const order = await Order.findById(orderId);
   if (!order) throw new NotFoundError("Order not found");
+  if (hasActiveHyperlocal(order))
+    throw new ValidationError("A Shadowfax rider is already booked for this order.");
   if (order.dispatch.status === "accepted")
     throw new ValidationError("Order already accepted by partner");
 
@@ -2850,6 +2854,7 @@ async function deleteOrderAdmin__impl(orderId, adminId) {
   // delivered order's units left on a bike; restocking them because an admin
   // tidied up the record would invent inventory that was genuinely sold.
   if (String(order.orderStatus) !== 'delivered') {
+    await cancelHyperlocalOrderIfAny(order, 'Order removed', 'Seller');
     await restoreOrderStock(order);
   }
 
@@ -2964,6 +2969,9 @@ export async function updateOrderStatusAdmin(orderId, orderStatus, note = "", ad
     }
 
     await order.save();
+    if (String(orderStatus).includes("cancel")) {
+        await cancelHyperlocalOrderIfAny(order, note || "Cancelled by support", "Seller");
+    }
 
     if (String(orderStatus) === "delivered") {
         try {
@@ -3217,7 +3225,7 @@ async function processRefundAdmin__impl(orderId, amount, adminId) {
     return { success: true, order: normalizeOrderForClient(order) };
 }
 
-export async function createOrderShipmentSeller(orderId, sellerId) {
+export async function createOrderShipmentSeller(orderId, sellerId, { weightGrams } = {}) {
   const identity = buildOrderIdentityFilter(orderId);
   const order = await Order.findOne({
     ...identity,
@@ -3229,7 +3237,7 @@ export async function createOrderShipmentSeller(orderId, sellerId) {
     throw new ValidationError("This order is not actionable yet");
   }
 
-  return bookOrderShipment(order, { byRole: 'SELLER', byId: sellerId });
+  return bookOrderShipment(order, { byRole: 'SELLER', byId: sellerId, weightGrams });
 }
 
 /**
@@ -3240,7 +3248,7 @@ const SHIPMENT_BOOKABLE = ['confirmed', 'preparing', 'ready_for_pickup'];
 // Orders with a booking in flight in this process: a double tap books once.
 const shipmentBookingsInFlight = new Set();
 
-export async function bookOrderShipment(order, { byRole = 'SELLER', byId = null } = {}) {
+export async function bookOrderShipment(order, { byRole = 'SELLER', byId = null, weightGrams } = {}) {
   if (order.shipment?.awb) {
     return { order: normalizeOrderForClient(order), shipment: order.shipment };
   }
@@ -3260,38 +3268,60 @@ export async function bookOrderShipment(order, { byRole = 'SELLER', byId = null 
   }
   shipmentBookingsInFlight.add(key);
   try {
-    return await bookOrderShipmentNow(order, { byRole, byId });
+    return await bookOrderShipmentNow(order, { byRole, byId, weightGrams: parseWeightOverride(weightGrams) });
   } finally {
     shipmentBookingsInFlight.delete(key);
   }
 }
 
-async function bookOrderShipmentNow(order, { byRole, byId }) {
+async function bookOrderShipmentNow(order, { byRole, byId, weightGrams }) {
   const sellerId = order.sellerId;
 
-  const seller = await Seller.findById(sellerId).select('sellerName phone ownerPhone pincode location addressLine1 city state').lean();
-  const originPincode = seller?.location?.pincode || seller?.pincode || '560001';
-  const destPincode = order.deliveryAddress?.zipCode || '560001';
+  const [seller, customer] = await Promise.all([
+    Seller.findById(sellerId)
+      .select('sellerName phone ownerPhone primaryContactNumber ownerEmail pincode location addressLine1 addressLine2 city state')
+      .lean(),
+    order.userId ? User.findById(order.userId).select('email').lean() : null,
+  ]);
+  const cashDue = order.payment?.method === 'cash' && order.payment?.status !== 'paid'
+    ? order.payment?.amountDue ?? order.pricing?.total ?? 0
+    : 0;
+  const provider = getShippingProvider();
 
-  const shipmentData = await getShippingProvider().createShipment({
-    orderId: order.orderId || order._id.toString(),
-    originPincode,
-    destPincode,
-    customerName: order.customerName,
-    customerPhone: order.customerPhone,
-    deliveryAddress: order.deliveryAddress,
-    sellerName: seller?.sellerName,
-    sellerPhone: seller?.ownerPhone || seller?.phone,
-    sellerAddress: {
-      addressLine1: seller?.addressLine1 || seller?.location?.addressLine1 || '',
-      city: seller?.city || seller?.location?.city || '',
-      state: seller?.state || seller?.location?.state || '',
-    },
-    items: order.items,
-    subTotal: order.pricing?.subtotal,
-    paymentMethod: order.payment?.method,
-    weightGrams: 500,
-  });
+  let shipmentData;
+  try {
+    shipmentData = await provider.createShipment({
+      orderId: order.orderId || order._id.toString(),
+      originPincode: seller?.location?.pincode || seller?.pincode || '',
+      destPincode: order.deliveryAddress?.zipCode || '',
+      customerName: order.customerName,
+      customerPhone: order.customerPhone,
+      customerEmail: customer?.email || '',
+      deliveryAddress: order.deliveryAddress,
+      sellerId: String(sellerId || ''),
+      sellerName: seller?.sellerName,
+      sellerPhone: seller?.primaryContactNumber || seller?.ownerPhone || seller?.phone,
+      sellerEmail: seller?.ownerEmail || '',
+      sellerAddress: {
+        addressLine1: seller?.addressLine1 || seller?.location?.addressLine1 || '',
+        addressLine2: seller?.addressLine2 || seller?.location?.addressLine2 || '',
+        city: seller?.city || seller?.location?.city || '',
+        state: seller?.state || seller?.location?.state || '',
+      },
+      items: order.items,
+      subTotal: order.pricing?.subtotal,
+      orderTotal: order.pricing?.total,
+      codAmount: cashDue,
+      paymentMethod: order.payment?.method,
+      weightGrams: weightGrams ?? (await orderWeightGrams(order.items)),
+    });
+  } catch (err) {
+    if (err instanceof ValidationError) throw err;
+    logger.error(`Courier booking for ${order._id} with ${provider.name} failed: ${err?.message || err}`);
+    throw new ValidationError(`The courier did not accept this booking: ${String(err?.message || 'unknown error').slice(0, 250)}`);
+  }
+  // Tracking and cancelling must go to this courier even if another is chosen later.
+  shipmentData = { ...shipmentData, provider: shipmentData.provider || provider.name };
 
   order.shipment = shipmentData;
   const prevStatus = order.orderStatus;
@@ -3334,7 +3364,7 @@ export async function trackOrderShipmentSeller(orderId, sellerId) {
     throw new ValidationError("No courier shipment generated for this order yet");
   }
 
-  const tracking = await getShippingProvider().trackShipment(awb);
+  const tracking = await getShippingProviderFor(order.shipment).trackShipment(awb);
   return { awb, shipment: order.shipment, tracking };
 }
 

@@ -114,6 +114,7 @@ const PATH_PREFIX_TO_SECTION = [
   { prefix: "/ai/", section: "system_settings" },
   { prefix: "/feature-settings", section: "system_settings" },
   { prefix: "/power-scanning", section: "system_settings" },
+  { prefix: "/courier-settings", section: "system_settings" },
   { prefix: "/business-setup", section: "system_settings" },
   { prefix: "/broadcast-notification", section: "system_settings" },
 ];

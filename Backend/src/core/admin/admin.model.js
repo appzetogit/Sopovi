@@ -113,6 +113,9 @@ const adminSchema = new mongoose.Schema(
             // AES-GCM sealed TOTP secret; pending = set up but not confirmed yet.
             twoFactorSecret: { type: String, default: null, select: false },
             twoFactorPendingSecret: { type: String, default: null, select: false },
+            twoFactorPendingAt: { type: Date, default: null },
+            // sessionEpoch when it was made: a password change ends the old setup key.
+            twoFactorPendingEpoch: { type: Number, default: null },
             twoFactorLastStep: { type: Number, default: null, select: false },
             twoFactorEnabledAt: { type: Date, default: null },
             backupCodes: { type: [String], default: [], select: false },

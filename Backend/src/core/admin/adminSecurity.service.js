@@ -28,6 +28,7 @@ import {
 export const MAX_FAILED_LOGINS = 5;
 export const LOCK_MINUTES = 15;
 const CHALLENGE_TTL = '10m';
+const PENDING_SETUP_MS = 60 * 60 * 1000;
 const REFRESH_GRACE_MS = 60 * 1000;
 const LAST_SEEN_EVERY_MS = 5 * 60 * 1000;
 const SECRET_FIELDS = '+security.twoFactorSecret +security.twoFactorPendingSecret +security.twoFactorLastStep +security.backupCodes';
@@ -312,6 +313,27 @@ const readChallenge = async (token, purpose) => {
 };
 
 /**
+ * The key for an unfinished 2FA setup. The same one is shown for an hour, so
+ * signing in again doesn't make the entry already scanned on the phone useless.
+ */
+async function setupSecretFor(admin) {
+    const s = admin.security || {};
+    const epoch = Number(admin.sessionEpoch) || 0;
+    const fresh = s.twoFactorPendingAt && Date.now() - new Date(s.twoFactorPendingAt).getTime() < PENDING_SETUP_MS;
+    const current = fresh && s.twoFactorPendingEpoch === epoch ? openSecret(s.twoFactorPendingSecret) : null;
+    if (current) return current;
+    const secret = generateTotpSecret();
+    await Admin.updateOne({ _id: admin._id }, {
+        $set: {
+            'security.twoFactorPendingSecret': sealSecret(secret),
+            'security.twoFactorPendingAt': new Date(),
+            'security.twoFactorPendingEpoch': epoch,
+        },
+    });
+    return secret;
+}
+
+/**
  * Step 1: email and password. Returns tokens, or the 2FA step to do next.
  */
 export async function adminPasswordLogin(email, password) {
@@ -349,8 +371,7 @@ export async function adminPasswordLogin(email, password) {
         return { twoFactorRequired: true, challengeToken: signChallenge(admin, 'admin_2fa') };
     }
     if (await twoFactorRequiredFor(access)) {
-        const secret = generateTotpSecret();
-        await Admin.updateOne({ _id: admin._id }, { $set: { 'security.twoFactorPendingSecret': sealSecret(secret) } });
+        const secret = await setupSecretFor(admin);
         return {
             twoFactorSetupRequired: true,
             challengeToken: signChallenge(admin, 'admin_2fa_setup'),
@@ -446,8 +467,7 @@ export async function getMySecurity(actor, currentSid) {
 }
 
 export async function beginTwoFactorSetup(actor) {
-    const secret = generateTotpSecret();
-    await Admin.updateOne({ _id: actor._id }, { $set: { 'security.twoFactorPendingSecret': sealSecret(secret) } });
+    const secret = await setupSecretFor(await Admin.findById(actor._id).select(SECRET_FIELDS));
     return { secret, otpauthUrl: otpauthUrl({ secret, account: actor.email }) };
 }
 

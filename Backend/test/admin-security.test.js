@@ -69,11 +69,24 @@ before(async () => {
 after(() => app.stopApp());
 
 test('the owner must set up 2FA before the first sign-in completes', async () => {
-    const first = await login('owner@sec.example');
+    let first = await login('owner@sec.example');
     assert.equal(first.status, 200);
     assert.equal(first.body.data.twoFactorSetupRequired, true);
     assert.ok(!first.body.data.accessToken, 'no tokens before 2FA');
     assert.match(first.body.data.otpauthUrl, /^otpauth:\/\/totp\//);
+
+    // Signing in again before finishing shows the same key, so the entry on the phone still works.
+    const again = await login('owner@sec.example');
+    assert.equal(again.body.data.secret, first.body.data.secret);
+    // After an hour, or once sessions are ended (password change), the key is new.
+    const setOwner = (set) => db.collection('admins').updateOne({ _id: ids.owner }, { $set: set });
+    await setOwner({ 'security.twoFactorPendingAt': new Date(Date.now() - 61 * 60 * 1000) });
+    const later = await login('owner@sec.example');
+    assert.notEqual(later.body.data.secret, first.body.data.secret);
+    const { sessionEpoch = 0 } = await db.collection('admins').findOne({ _id: ids.owner });
+    await setOwner({ sessionEpoch: sessionEpoch + 1 });
+    first = await login('owner@sec.example');
+    assert.notEqual(first.body.data.secret, later.body.data.secret);
 
     const wrong = await call('POST', '/auth/admin/login/2fa-setup', { body: { challengeToken: first.body.data.challengeToken, code: '000000' } });
     assert.equal(wrong.status, 401);

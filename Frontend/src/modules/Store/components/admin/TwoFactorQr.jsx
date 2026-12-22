@@ -22,6 +22,7 @@ export default function TwoFactorQr({ otpauthUrl, secret }) {
     <div className="space-y-3 text-sm text-slate-700">
       <ol className="list-decimal pl-5 space-y-1">
         <li>Open an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, Authy…).</li>
+        <li>Delete any older “Sopovi Admin” entry in the app; its codes won't work.</li>
         <li>Scan this QR code, or type the key below.</li>
         <li>Enter the 6-digit code the app shows.</li>
       </ol>

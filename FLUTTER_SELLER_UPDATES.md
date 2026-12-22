@@ -3,8 +3,8 @@
 What changed in the seller backend, and what the **seller app** has to do about
 it. The customer app and the delivery app do not change.
 
-Everything here is **live** on `https://sopovi.com/api/v1`. Staging does not
-have it yet.
+Everything here is **live** on `https://sopovi.com/api/v1`.
+Staging does not have it yet.
 
 Read [API_CONVENTIONS.md](API_CONVENTIONS.md) first for tokens, headers and the
 response envelope. Every path below is under `/api/v1` and needs the seller's
@@ -24,8 +24,9 @@ access token (`Authorization: Bearer <token>`), except `/seller/register`.
 10. [Photo uploads](#10-photo-uploads)
 11. [Excel upload](#11-excel-upload)
 12. [Product weight](#12-product-weight)
-13. [Dart code](#13-dart-code)
-14. [Test checklist](#14-test-checklist)
+13. [Editing store details](#13-editing-store-details)
+14. [Dart code](#14-dart-code)
+15. [Test checklist](#15-test-checklist)
 
 ---
 
@@ -41,6 +42,7 @@ access token (`Authorization: Bearer <token>`), except `/seller/register`.
 | Should | Analytics labels (6) | The sales figure is lower than before and the seller asks why |
 | Should | Search hint, stock errors, `/stock` route (7, 8, 9) | Small gaps |
 | Should | Photo limits and messages (10) | Confusing upload errors |
+| Should | "Pending" on the edited section only (13) | The app says the store is under review when it is live |
 | Optional | Excel upload screen (11) | Only if the app has bulk upload |
 
 No field was removed. One number changed meaning: `totalSales` in analytics
@@ -413,10 +415,8 @@ Banners return `banners`, `primaryBanner`, `uploaded` and `skipped`.
 | `Too many files in one upload. Please send fewer at a time.` | More than the request limit |
 | `Gallery limit reached (10). Delete one before uploading.` | The gallery is full |
 
-**`/seller/profile/cover-images` and `/seller/profile/menu-images` send the store
-back for approval**, and it is hidden from customers until then. Use them only
-during registration. For everyday banner changes use `/seller/banners`, which
-does not.
+A live store stays live when it changes photos (see section 13). For everyday
+banner changes use `/seller/banners`.
 
 ---
 
@@ -508,7 +508,38 @@ booking returns a 400 that names what is missing. Show that message.
 
 ---
 
-## 13. Dart code
+## 13. Editing store details
+
+**Before:** saving bank, UPI, name, email, PAN, GST or photos took the whole store
+off the site until an admin approved it again.
+**Now:** a live store **stays live** (`status` stays `approved`). Name, contact
+and photo changes show at once. A changed document (bank, PAN, Aadhaar, GST,
+FSSAI) is saved and waits for the admin's check on its own.
+
+`PATCH /seller/profile` and `GET /seller/current` return the state of that check:
+
+```json
+{ "status": "approved", "profileUpdateApprovalStatus": { "bank": "pending", "compliance": "approved" } }
+```
+
+| Key | Covers | Values |
+|---|---|---|
+| `bank` | Bank account and UPI | `pending`, `approved`, `rejected` |
+| `compliance` | PAN, Aadhaar, GST, FSSAI together | same |
+
+- A key is missing when the store has no such document.
+- Show a "Pending" badge on that section only. **Do not** show a "store under
+  review" screen while `status` is `approved`.
+- Do not set `status` to `pending` in the app after a save. Use the response.
+- After saving, say: "Saved. Your store stays live while the admin checks it."
+- When a document is rejected, the reason is in the notification inbox and in
+  `GET /seller/kyc` (`toFix`).
+- A store that was never approved, or was rejected, still goes to `pending` on
+  save, as before.
+
+---
+
+## 14. Dart code
 
 Examples use `dio`. `dio` is assumed to have the base URL and token set.
 
@@ -633,7 +664,7 @@ class LastPayout {
 
 ---
 
-## 14. Test checklist
+## 15. Test checklist
 
 Live has real orders and money. Use a test store, and tell the admin before you
 send a withdrawal from it.
@@ -653,6 +684,10 @@ send a withdrawal from it.
 - [ ] A store with no payout shows no "Last payout" line and does not crash.
 - [ ] After the admin approves, last payout and "Settled" show.
 - [ ] Product sales in analytics equals the sum of `daily[].sales`.
+
+**Store details**
+- [ ] Change the bank account of a live store: the store is still open, only the bank
+      section shows "Pending".
 
 **Stock and photos**
 - [ ] One good and one bad stock row: the bad one is marked in the right channel.

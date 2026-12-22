@@ -6,6 +6,8 @@ import { CHANNELS, emptySellerChannel, parseChannelList, serializeSellerChannels
 import { uploadImageBuffer } from '../../../../services/cloudinary.service.js';
 import { normalizeMediaUrlForStorage } from '../../../../services/storage.service.js';
 import { ValidationError, NotFoundError } from '../../../../core/auth/errors.js';
+import { DOCUMENTS } from '../../../../core/kyc/accountStatus.constants.js';
+import { recordAudit } from '../../../../core/audit/audit.service.js';
 import { isValidAadhaar, normalizeAadhaar } from '../../../../core/kyc/aadhaar.js';
 import { revokeAllSellerSessions } from '../../../../core/auth/sessionVersion.js';
 import { RefreshToken } from '../../../../core/refreshTokens/refreshToken.model.js';
@@ -31,6 +33,8 @@ import {
     isRazorpayConfigured,
     verifyPaymentSignature,
 } from '../../orders/helpers/razorpay.helper.js';
+
+const SELLER_DOCUMENTS = DOCUMENTS.seller;
 
 const normalizeName = (value) =>
     String(value || '')
@@ -306,6 +310,20 @@ const attachPublicOffersToSellers = async (sellers = []) => {
     });
 };
 
+/** How the admin's check of each part of the profile stands; only parts with a document. */
+const profileCheckStatus = (doc) => {
+    if (!doc.kyc) return undefined;
+    const out = {};
+    for (const [section, keys] of [['bank', ['bank']], ['compliance', ['pan', 'aadhaar', 'gst', 'fssai']]]) {
+        const states = SELLER_DOCUMENTS
+            .filter((d) => keys.includes(d.key) && d.present(doc))
+            .map((d) => doc.kyc[d.key]?.status || 'pending');
+        if (!states.length) continue;
+        out[section] = ['rejected', 'pending'].find((st) => states.includes(st)) || 'approved';
+    }
+    return out;
+};
+
 const toSellerProfile = (doc) => {
     if (!doc) return null;
     const loc = doc.location && typeof doc.location === 'object' ? doc.location : null;
@@ -356,6 +374,7 @@ const toSellerProfile = (doc) => {
         sellerId: doc.sellerId || undefined,
         name: doc.sellerName || '',
         sellerName: doc.sellerName || '',
+        profileUpdateApprovalStatus: profileCheckStatus(doc),
         zoneId: doc.zoneId ? String(doc.zoneId) : '',
         location,
         ownerName: doc.ownerName || '',
@@ -587,12 +606,100 @@ const notifyAdminsAboutSellerLocationUpdate = async (sellerId, sellerName) => {
     }
 };
 
-const notifyAdminsAboutSellerProfileReview = async (sellerId, sellerName) => {
+/** Store details an admin looks at: identity, bank, contact and the photos customers see. */
+const REVIEWED_PROFILE_FIELDS = [
+    'sellerName',
+    'sellerNameNormalized',
+    'ownerName',
+    'ownerEmail',
+    'ownerPhone',
+    'ownerPhoneDigits',
+    'ownerPhoneLast10',
+    'primaryContactNumber',
+    'panNumber',
+    'nameOnPan',
+    'panImage',
+    'aadhaarNumber',
+    'nameOnAadhaar',
+    'aadhaarFrontImage',
+    'aadhaarBackImage',
+    'gstRegistered',
+    'gstNumber',
+    'gstLegalName',
+    'gstAddress',
+    'gstImage',
+    'fssaiNumber',
+    'fssaiExpiry',
+    'fssaiImage',
+    'accountHolderName',
+    'accountNumber',
+    'ifscCode',
+    'accountType',
+    'upiId',
+    'upiQrImage',
+    'profileImage',
+    'coverImages',
+    'menuImages'
+];
+
+const PROFILE_FIELD_LABELS = [
+    ['name', /^sellerName/],
+    ['owner and contact details', /^(owner|primaryContact)/],
+    ['PAN', /pan(Number|Image)$|^nameOnPan$/i],
+    ['Aadhaar', /aadhaar/i],
+    ['GST', /^gst/],
+    ['FSSAI', /^fssai/],
+    ['bank details', /^(account|ifsc|upi)/],
+    ['photos', /^(profileImage|coverImages|menuImages)$/],
+];
+
+/**
+ * A live store stays live when it edits its details: a changed document goes
+ * back to "pending" on its own (accountStatus.plugin.js) and waits in the
+ * approval queue. A store that is not live yet, or was rejected, is submitted
+ * for approval.
+ */
+const isLiveStore = (seller) => seller?.status === 'approved';
+const profileUpdateFor = (seller, $set) => isLiveStore(seller)
+    ? { $set }
+    : { $set: { ...$set, status: 'pending' }, $unset: { approvedAt: 1, rejectedAt: 1, rejectionReason: 1 } };
+
+const comparable = (v) => (v instanceof Date ? v.toISOString() : JSON.stringify(v ?? '').replace(/^"|"$/g, ''));
+
+/** Tells the admins about an edit, and keeps old and new values in the activity log for a live store. */
+const reportProfileChange = async (seller, update) => {
+    const sellerName = update.sellerName || seller.sellerName;
+    if (!isLiveStore(seller)) {
+        if (seller.status !== 'pending') await notifyAdminsAboutSellerProfileReview(seller._id, sellerName);
+        return;
+    }
+    const changed = REVIEWED_PROFILE_FIELDS.filter((f) => f in update && comparable(update[f]) !== comparable(seller[f]));
+    if (!changed.length) return;
+    const pick = (from) => Object.fromEntries(changed.map((f) => [f, from[f] ?? null]));
+    await recordAudit({
+        actor: { type: 'user', id: seller._id, name: seller.sellerName || '', roleName: 'Seller' },
+        action: 'seller.profile_updated',
+        section: 'seller_management',
+        targetType: 'seller',
+        targetId: seller._id,
+        targetLabel: sellerName,
+        zoneId: seller.zoneId,
+        before: pick(seller),
+        after: pick(update),
+    });
+    const what = PROFILE_FIELD_LABELS.filter(([, rx]) => changed.some((f) => rx.test(f))).map(([label]) => label);
+    await notifyAdminsAboutSellerProfileReview(seller._id, sellerName, what);
+};
+
+const notifyAdminsAboutSellerProfileReview = async (sellerId, sellerName, changedWhileLive = null) => {
+    const store = `Seller "${sellerName || 'Unknown Seller'}"`;
     try {
         const { notifyAdminsSafely } = await import('../../../../core/notifications/firebase.service.js');
         void notifyAdminsSafely({
             title: 'Seller Profile Updated',
-            body: `Seller "${sellerName || 'Unknown Seller'}" updated its profile and is pending approval again.`,
+            body: changedWhileLive
+                ? `${store} changed: ${changedWhileLive.join(', ')}. The store is still live. Please check the change.`
+                : `${store} updated its profile and is pending approval again.`,
             data: {
                 type: 'seller_profile_updated',
                 subType: 'seller',
@@ -1084,6 +1191,7 @@ export const getCurrentSellerProfile = async (sellerId) => {
             [
                 'sellerName',
                 'accountStatus',
+                'kyc',
                 'statusReason',
                 'location',
                 'addressLine1',
@@ -1233,7 +1341,7 @@ export const updateSellerProfile = async (sellerId, body = {}) => {
 
     const currentSeller = await Seller.findById(sellerId)
         .select(
-            'sellerName sellerNameNormalized ownerPhone ownerPhoneDigits ownerPhoneLast10 primaryContactNumber status location'
+            [...REVIEWED_PROFILE_FIELDS, 'status', 'location', 'zoneId'].join(' ')
         )
         .lean();
 
@@ -1532,62 +1640,10 @@ export const updateSellerProfile = async (sellerId, body = {}) => {
         return getCurrentSellerProfile(sellerId);
     }
 
-    // Only move profile to pending review when sensitive business/KYC fields are changed.
-    // Operational updates like location/zone/timings should stay visible to users immediately.
-    const reviewRequiredFields = new Set([
-        'sellerName',
-        'sellerNameNormalized',
-        'ownerName',
-        'ownerEmail',
-        'ownerPhone',
-        'ownerPhoneDigits',
-        'ownerPhoneLast10',
-        'primaryContactNumber',
-        'panNumber',
-        'nameOnPan',
-        'panImage',
-        'aadhaarNumber',
-        'nameOnAadhaar',
-        'aadhaarFrontImage',
-        'aadhaarBackImage',
-        'gstRegistered',
-        'gstNumber',
-        'gstLegalName',
-        'gstAddress',
-        'gstImage',
-        'fssaiNumber',
-        'fssaiExpiry',
-        'fssaiImage',
-        'accountHolderName',
-        'accountNumber',
-        'ifscCode',
-        'accountType',
-        'upiId',
-        'upiQrImage',
-        'profileImage',
-        'coverImages',
-        'menuImages'
-    ]);
-
-    const requiresReview = Object.keys(update).some((field) => reviewRequiredFields.has(field));
+    const requiresReview = REVIEWED_PROFILE_FIELDS.some((field) => field in update);
     const isLocationChangeRequest = update.locationUpdateStatus === 'pending' && Boolean(update.pendingLocation);
 
-    if (requiresReview) {
-        update.status = 'pending';
-    }
-
-    const updateOps = requiresReview
-        ? {
-            $set: update,
-            $unset: {
-                approvedAt: 1,
-                rejectedAt: 1,
-                rejectionReason: 1
-            }
-        }
-        : {
-            $set: update
-        };
+    const updateOps = requiresReview ? profileUpdateFor(currentSeller, update) : { $set: update };
 
     try {
         const doc = await Seller.findByIdAndUpdate(
@@ -1617,6 +1673,7 @@ export const updateSellerProfile = async (sellerId, body = {}) => {
                     'closingTime',
                     'openDays',
                     'status',
+                    'kyc',
                     'createdAt',
                     'updatedAt',
                     'panNumber',
@@ -1653,11 +1710,7 @@ export const updateSellerProfile = async (sellerId, body = {}) => {
             }
         ).lean();
 
-        if (requiresReview && currentSeller.status !== 'pending') {
-            const sellerNameForNotification =
-                update.sellerName || currentSeller.sellerName || doc?.sellerName;
-            void notifyAdminsAboutSellerProfileReview(sellerId, sellerNameForNotification);
-        }
+        if (requiresReview) await reportProfileChange(currentSeller, update);
 
         if (isLocationChangeRequest) {
             void notifyAdminsAboutSellerLocationUpdate(
@@ -1686,32 +1739,20 @@ export const uploadSellerProfileImage = async (sellerId, file) => {
     if (!file?.buffer) throw new ValidationError('Image file is required');
 
     const currentSeller = await Seller.findById(sellerId)
-        .select('sellerName status')
+        .select('sellerName status zoneId profileImage')
         .lean();
     if (!currentSeller) throw new ValidationError('Store not found');
 
     const url = await uploadImageBuffer(file.buffer, 'sellers/profile');
     const doc = await Seller.findByIdAndUpdate(
         sellerId,
-        {
-            $set: {
-                profileImage: url,
-                status: 'pending'
-            },
-            $unset: {
-                approvedAt: 1,
-                rejectedAt: 1,
-                rejectionReason: 1
-            }
-        },
+        profileUpdateFor(currentSeller, { profileImage: url }),
         { new: true, projection: 'profileImage coverImages sellerName location menuImages addressLine1 addressLine2 area city state pincode landmark ownerName ownerEmail ownerPhone primaryContactNumber openingTime closingTime openDays status createdAt updatedAt' }
     ).lean();
 
     if (!doc) throw new ValidationError('Store not found');
 
-    if (currentSeller.status !== 'pending') {
-        void notifyAdminsAboutSellerProfileReview(sellerId, currentSeller.sellerName || doc.sellerName);
-    }
+    await reportProfileChange(currentSeller, { profileImage: url });
 
     return { profileImage: { url } };
 };
@@ -1734,7 +1775,7 @@ export const uploadSellerCoverImages = async (sellerId, files = []) => {
     }
 
     const currentSeller = await Seller.findById(sellerId)
-        .select('sellerName status profileImage coverImages')
+        .select('sellerName status zoneId profileImage coverImages')
         .lean();
     if (!currentSeller) throw new ValidationError('Store not found');
 
@@ -1751,8 +1792,7 @@ export const uploadSellerCoverImages = async (sellerId, files = []) => {
     });
 
     const update = {
-        coverImages: nextCoverImages.slice(0, 20),
-        status: 'pending'
+        coverImages: nextCoverImages.slice(0, 20)
     };
 
     if (!toUrl(currentSeller.profileImage) && uploadedUrls[0]) {
@@ -1761,20 +1801,9 @@ export const uploadSellerCoverImages = async (sellerId, files = []) => {
 
     await Seller.findByIdAndUpdate(
         sellerId,
-        {
-            $set: update,
-            $unset: {
-                approvedAt: 1,
-                rejectedAt: 1,
-                rejectionReason: 1
-            }
-        },
-        { new: true }
-    ).lean();
-
-    if (currentSeller.status !== 'pending') {
-        void notifyAdminsAboutSellerProfileReview(sellerId, currentSeller.sellerName || '');
-    }
+        profileUpdateFor(currentSeller, update)
+    );
+    await reportProfileChange(currentSeller, update);
 
     return {
         coverImages: uploadedUrls.map((url) => ({ url, publicId: null })),
@@ -1794,7 +1823,7 @@ export const uploadSellerMenuImages = async (sellerId, files = []) => {
     }
 
     const currentSeller = await Seller.findById(sellerId)
-        .select('sellerName status menuImages')
+        .select('sellerName status zoneId menuImages')
         .lean();
     if (!currentSeller) throw new ValidationError('Store not found');
 
@@ -1810,25 +1839,9 @@ export const uploadSellerMenuImages = async (sellerId, files = []) => {
         if (!nextMenuImages.includes(url)) nextMenuImages.push(url);
     });
 
-    await Seller.findByIdAndUpdate(
-        sellerId,
-        {
-            $set: {
-                menuImages: nextMenuImages.slice(0, 20),
-                status: 'pending'
-            },
-            $unset: {
-                approvedAt: 1,
-                rejectedAt: 1,
-                rejectionReason: 1
-            }
-        },
-        { new: true }
-    ).lean();
-
-    if (currentSeller.status !== 'pending') {
-        void notifyAdminsAboutSellerProfileReview(sellerId, currentSeller.sellerName || '');
-    }
+    const update = { menuImages: nextMenuImages.slice(0, 20) };
+    await Seller.findByIdAndUpdate(sellerId, profileUpdateFor(currentSeller, update));
+    await reportProfileChange(currentSeller, update);
 
     return {
         menuImages: uploadedUrls.map((url) => ({ url, publicId: null }))

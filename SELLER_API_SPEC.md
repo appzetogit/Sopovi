@@ -31,7 +31,7 @@ Login outcomes:
 | Method | Path | |
 |---|---|---|
 | GET | `/seller/current` | The logged-in store |
-| PATCH | `/seller/profile` | Store details |
+| PATCH | `/seller/profile` | Store details. A live store stays live; a changed document (bank, PAN, GST…) is checked on its own: `profileUpdateApprovalStatus` |
 | PATCH | `/seller/availability` | Open / close for orders |
 | POST | `/seller/reverify` | Resubmit a rejected application for approval |
 | POST | `/seller/channels/:channel/apply` | Ask to sell in Quick or Shop |

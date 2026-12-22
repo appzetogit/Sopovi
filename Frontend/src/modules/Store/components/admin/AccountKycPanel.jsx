@@ -144,6 +144,9 @@ export default function AccountKycPanel({ type, id, onChanged }) {
                   </div>
                   <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap gap-x-3">
                     {doc.number && <span>No. {doc.number}</span>}
+                    {doc.details?.map((d) => (
+                      <span key={d.label}>{d.label}: {d.value}</span>
+                    ))}
                     {doc.files?.map((f) => (
                       <a key={f.field} href={f.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-indigo-600 hover:underline">
                         View file <ExternalLink className="w-3 h-3" />
@@ -186,7 +189,7 @@ export default function AccountKycPanel({ type, id, onChanged }) {
 
       {data.blockers?.length > 0 && (
         <p className="text-xs text-slate-600">
-          Can't be activated yet. Still to verify: {data.blockers.map((b) => b.label).join(", ")}.
+          {data.accountStatus === "active" ? "Live." : "Can't be activated yet."} Still to verify: {data.blockers.map((b) => b.label).join(", ")}.
         </p>
       )}
 

@@ -5842,7 +5842,7 @@ export async function getWithdrawals(query = {}) {
 
     const [withdrawals, total] = await Promise.all([
         SellerWithdrawal.find(filter)
-            .populate('sellerId', 'sellerName profileImage ownerName phone ownerPhone accountHolderName accountNumber ifscCode accountType upiId upiQrImage')
+            .populate('sellerId', 'sellerName profileImage ownerName phone ownerPhone accountHolderName accountNumber ifscCode accountType upiId upiQrImage kyc.bank.status')
             .sort({ createdAt: -1 })
             .skip(skip)
             .limit(limit)
@@ -5862,7 +5862,9 @@ export async function getWithdrawals(query = {}) {
             ifscCode: w.sellerId?.ifscCode || '',
             accountType: w.sellerId?.accountType || '',
             upiId: w.sellerId?.upiId || '',
-            upiQrImage: w.sellerId?.upiQrImage || ''
+            upiQrImage: w.sellerId?.upiQrImage || '',
+            // 'pending' = changed by the seller and not checked by an admin yet
+            checkStatus: w.sellerId?.kyc?.bank?.status || ''
         },
         status: w.status.charAt(0).toUpperCase() + w.status.slice(1)
     }));

@@ -28,7 +28,6 @@ import { resolveMediaUrl } from "@store/utils/common"
 const debugLog = (...args) => {}
 const debugError = (...args) => {}
 const toDisplayImageUrl = (value) => resolveMediaUrl(value) || ""
-const OUTLET_APPROVAL_STATUS_KEY = "seller_outlet_update_approval_status"
 const OWNER_NAME_REGEX = /^[A-Za-z]+(?:\s+[A-Za-z]+)*$/
 const EMAIL_REGEX = /^(?!.*\.\.)([A-Za-z0-9]+[._%+-]?)*[A-Za-z0-9]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}$/
 const INDIAN_MOBILE_REGEX = /^[6-9]\d{9}$/
@@ -98,7 +97,6 @@ export default function OutletInfo() {
   const [imageType, setImageType] = useState(null) // 'profile' or 'menu'
   const [uploadingCount, setUploadingCount] = useState(0) // Track how many images are being uploaded
   const [uploadingDocType, setUploadingDocType] = useState(null)
-  const [localApprovalStatus, setLocalApprovalStatus] = useState({})
   const [ratingSnapshot, setRatingSnapshot] = useState({ average: null, total: null })
   const [previewImageUrl, setPreviewImageUrl] = useState("")
   
@@ -202,37 +200,6 @@ export default function OutletInfo() {
     )
   }
 
-  const markSectionPending = (section) => {
-    const pendingEntry = { status: "pending", markedAt: Date.now() }
-    setLocalApprovalStatus((prev) => ({ ...prev, [section]: pendingEntry }))
-    try {
-      const raw = localStorage.getItem(OUTLET_APPROVAL_STATUS_KEY)
-      const parsed = raw ? JSON.parse(raw) : {}
-      const rid = String(sellerData?._id || sellerData?.id || sellerMongoId || sellerId || "default")
-      const current = parsed?.[rid] || {}
-      parsed[rid] = { ...current, [section]: pendingEntry }
-      localStorage.setItem(OUTLET_APPROVAL_STATUS_KEY, JSON.stringify(parsed))
-    } catch (error) {
-      debugError("Failed to persist local approval status:", error)
-    }
-  }
-
-  const getLocalStatusValue = (section) => {
-    const entry = localApprovalStatus?.[section]
-    if (entry && typeof entry === "object") {
-      return normalizeApprovalStatus(entry.status)
-    }
-    return normalizeApprovalStatus(entry)
-  }
-
-  const getLocalMarkedAt = (section) => {
-    const entry = localApprovalStatus?.[section]
-    if (entry && typeof entry === "object" && Number.isFinite(Number(entry.markedAt))) {
-      return Number(entry.markedAt)
-    }
-    return 0
-  }
-
   // Format address from location object
   const formatAddress = (location) => {
     if (!location) return ""
@@ -324,7 +291,7 @@ export default function OutletInfo() {
   // Poll only while there is a pending update signal.
   useEffect(() => {
     if (!sellerData) return
-    const shouldPoll = hasAnyPendingFromBackend() || ["name", "basic", "compliance", "bank"].some((section) => getLocalStatusValue(section) === "pending")
+    const shouldPoll = hasAnyPendingFromBackend()
     if (!shouldPoll) return
 
     const intervalId = setInterval(() => {
@@ -344,7 +311,7 @@ export default function OutletInfo() {
       window.removeEventListener("focus", onFocus)
       document.removeEventListener("visibilitychange", onFocus)
     }
-  }, [sellerData, localApprovalStatus, refreshSellerData])
+  }, [sellerData, refreshSellerData])
 
   useEffect(() => {
     setComplianceForm({
@@ -382,100 +349,21 @@ export default function OutletInfo() {
     })
   }, [sellerData])
 
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(OUTLET_APPROVAL_STATUS_KEY)
-      const parsed = raw ? JSON.parse(raw) : {}
-      const rid = String(sellerData?._id || sellerData?.id || sellerMongoId || sellerId || "default")
-      setLocalApprovalStatus(parsed?.[rid] || {})
-    } catch (error) {
-      debugError("Failed to read local approval status:", error)
-    }
-  }, [sellerData?._id, sellerData?.id, sellerMongoId, sellerId])
+  // A live store stays live after an edit; only the changed documents wait for the admin.
+  const getSectionStatus = (section) =>
+    normalizeApprovalStatus(sellerData?.status) === "rejected"
+      ? "rejected"
+      : readSectionStatusFromBackend(section) || "approved"
 
-  const prevGlobalStatusRef = useRef("")
-
-  // Clear local "pending" badges only after admin resolves review (pending -> approved/rejected).
-  useEffect(() => {
-    if (!sellerData) return
-
-    const globalStatus = normalizeApprovalStatus(sellerData?.status)
-    const prevGlobal = prevGlobalStatusRef.current
-    prevGlobalStatusRef.current = globalStatus
-
-    if (prevGlobal !== "pending" || !["approved", "rejected"].includes(globalStatus)) {
-      return
-    }
-
-    setLocalApprovalStatus((prev) => {
-      const sections = ["name", "basic", "compliance", "bank"]
-      const next = { ...prev }
-      let changed = false
-
-      sections.forEach((section) => {
-        const entry = prev?.[section]
-        const localStatus =
-          entry && typeof entry === "object"
-            ? normalizeApprovalStatus(entry.status)
-            : normalizeApprovalStatus(entry)
-        if (localStatus === "pending") {
-          next[section] = { status: globalStatus, markedAt: Date.now() }
-          changed = true
-        }
-      })
-
-      if (!changed) return prev
-
-      try {
-        const raw = localStorage.getItem(OUTLET_APPROVAL_STATUS_KEY)
-        const parsed = raw ? JSON.parse(raw) : {}
-        const rid = String(sellerData?._id || sellerData?.id || sellerMongoId || sellerId || "default")
-        parsed[rid] = next
-        localStorage.setItem(OUTLET_APPROVAL_STATUS_KEY, JSON.stringify(parsed))
-      } catch (error) {
-        debugError("Failed to sync local approval status:", error)
-      }
-
-      return next
-    })
-  }, [sellerData?.status, sellerData?._id, sellerData?.id, sellerMongoId, sellerId])
-
-  const getSectionStatus = (section) => {
-    const globalStatus = normalizeApprovalStatus(sellerData?.status)
-    const localStatus = getLocalStatusValue(section)
-    const sectionKeys = ["name", "basic", "compliance", "bank"]
-    const anyLocalPending = sectionKeys.some((key) => getLocalStatusValue(key) === "pending")
-
-    // Edited section waiting for admin — always show pending even if global status is stale.
-    if (localStatus === "pending") return "pending"
-
-    if (globalStatus === "rejected") return "rejected"
-    if (globalStatus === "approved") return "approved"
-
-    if (globalStatus === "pending") {
-      // Re-approval: only edited sections show pending; onboarding: all sections pending.
-      return anyLocalPending ? "approved" : "pending"
-    }
-
-    const backendStatus = readSectionStatusFromBackend(section)
-    if (backendStatus) return backendStatus
-    return "approved"
-  }
-
-  const applyProfileSaveResult = (response, section, fallbackPatch = {}) => {
+  // Returns true when the store is live, so the caller can say so.
+  const applyProfileSaveResult = (response, fallbackPatch = {}) => {
     const updated =
       response?.data?.data?.seller ||
       response?.data?.seller ||
       null
 
-    if (updated) {
-      setSellerData({ ...updated, status: "pending" })
-    } else {
-      setSellerData((prev) =>
-        prev ? { ...prev, ...fallbackPatch, status: "pending" } : prev,
-      )
-    }
-    markSectionPending(section)
+    setSellerData((prev) => (updated ? { ...prev, ...updated } : prev ? { ...prev, ...fallbackPatch } : prev))
+    return normalizeApprovalStatus(updated?.status ?? sellerData?.status) === "approved"
   }
 
   // Handle profile image replacement
@@ -615,8 +503,8 @@ export default function OutletInfo() {
       const fieldMap = { pan: "panImage", gst: "gstImage", fssai: "fssaiImage" }
       const field = fieldMap[type]
       const response = await sellerAPI.updateProfile({ [field]: url })
-      applyProfileSaveResult(response, "compliance", { [field]: url })
-      toast.success("Document submitted for admin approval")
+      const live = applyProfileSaveResult(response, { [field]: url })
+      toast.success(live ? "Document saved. Your store stays live while the admin checks it." : "Document submitted for admin approval")
     } catch (error) {
       toast.error(error?.response?.data?.message || "Failed to upload document")
     } finally {
@@ -727,9 +615,9 @@ export default function OutletInfo() {
         fssaiExpiry: complianceForm.fssaiExpiry || null,
       }
       const response = await sellerAPI.updateProfile(payload)
-      applyProfileSaveResult(response, "compliance", payload)
+      const live = applyProfileSaveResult(response, payload)
       setShowEditComplianceDialog(false)
-      toast.success("Compliance details submitted for admin approval")
+      toast.success(live ? "Details saved. Your store stays live while the admin checks them." : "Compliance details submitted for admin approval")
     } catch (error) {
       toast.error(error?.response?.data?.message || "Failed to update compliance details")
     } finally {
@@ -790,9 +678,9 @@ export default function OutletInfo() {
         upiQrImage: String(bankForm.upiQrImage || "").trim(),
       }
       const response = await sellerAPI.updateProfile(payload)
-      applyProfileSaveResult(response, "bank", payload)
+      const live = applyProfileSaveResult(response, payload)
       setShowEditBankDialog(false)
-      toast.success("Bank details submitted for admin approval")
+      toast.success(live ? "Bank details saved. Your store stays live while the admin checks them." : "Bank details submitted for admin approval")
     } catch (error) {
       toast.error(error?.response?.data?.message || "Failed to update bank details")
     } finally {
@@ -806,9 +694,9 @@ export default function OutletInfo() {
     try {
       const response = await sellerAPI.updateProfile({ name: newName })
       setSellerName(newName)
-      applyProfileSaveResult(response, "name", { name: newName, sellerName: newName })
+      const live = applyProfileSaveResult(response, { name: newName, sellerName: newName })
       setShowEditNameDialog(false)
-      toast.success("Name submitted for admin approval")
+      toast.success(live ? "Name saved" : "Name submitted for admin approval")
     } catch (error) {
       toast.error("Failed to update name")
     }
@@ -839,9 +727,9 @@ export default function OutletInfo() {
         ownerEmail,
       }
       const response = await sellerAPI.updateProfile(payload)
-      applyProfileSaveResult(response, "basic", payload)
+      const live = applyProfileSaveResult(response, payload)
       setShowEditBasicDialog(false)
-      toast.success("Basic details submitted for admin approval")
+      toast.success(live ? "Details saved" : "Basic details submitted for admin approval")
     } catch (error) {
       toast.error(error?.response?.data?.message || "Failed to update basic details")
     } finally {

@@ -41,6 +41,12 @@ const load = async (type, id) => {
     return r;
 };
 
+const DETAIL_LABELS = {
+    nameOnAadhaar: 'Name', nameOnPan: 'Name', gstLegalName: 'Legal name', gstAddress: 'Address', fssaiExpiry: 'Expiry',
+    accountHolderName: 'Name', bankAccountHolderName: 'Name', ifscCode: 'IFSC', bankIfscCode: 'IFSC', bankName: 'Bank',
+    accountType: 'Type', upiId: 'UPI',
+};
+
 /** Each KYC document with its review state. `forOwner` leaves out reviewer details. */
 export function documentsOf(type, r, { forOwner = false } = {}) {
     return DOCUMENTS[type].map((d) => {
@@ -60,6 +66,10 @@ export function documentsOf(type, r, { forOwner = false } = {}) {
             item.number = d.number ? r?.[d.number] || null : null;
             item.files = d.files.map((f) => ({ field: f, url: r?.[f] || null })).filter((f) => f.url);
             item.reviewedByName = state.reviewedByName || null;
+            // The rest of the document's text (IFSC, UPI ID, name on card…), so a change to it can be checked.
+            item.details = d.fields
+                .filter((f) => f !== d.number && DETAIL_LABELS[f] && r?.[f])
+                .map((f) => ({ label: DETAIL_LABELS[f], value: r[f] instanceof Date ? r[f].toISOString().slice(0, 10) : String(r[f]) }));
         }
         return item;
     });
@@ -166,6 +176,10 @@ export async function reviewDocument(type, id, docKey, { decision, reason } = {}
         after: { document: docKey, status: next.status, reason: next.reason },
         reason: why,
     });
+    // Other statuses tell the owner when the ID moves (re-upload, on hold); a live store doesn't move.
+    if (type === 'seller' && decision === 'rejected' && currentStatus(type, r) === 'active') {
+        await notifyLiveStoreOfRejection(r, def.label, why);
+    }
     return getAccountKyc(type, id, viewer);
 }
 
@@ -180,6 +194,27 @@ const MESSAGES = {
     rejected: (type, name, reason) => ({ title: 'Update on your application', message: `Your ${TYPE_LABEL[type]} was not approved. Reason: ${reason}`, category: 'account_rejected' }),
     suspended: (type, name, reason) => ({ title: 'Your account is suspended', message: `Your ${TYPE_LABEL[type]} has been suspended. Reason: ${reason}`, category: 'account_suspended' }),
 };
+
+async function notifyLiveStoreOfRejection(r, label, reason) {
+    const title = `Please correct your ${label}`;
+    const message = `Your ${label} could not be verified. Reason: ${reason}. Your store is still live.`;
+    try {
+        await Notification.create({
+            ownerType: OWNER_TYPE.seller,
+            ownerId: r._id,
+            title,
+            message,
+            link: '/seller/outlet-info',
+            category: 'document_rejected',
+            source: 'ACCOUNT_STATUS',
+            metadata: { accountStatus: 'active', reason, documents: [label] },
+        });
+        const { notifyOwnerSafely } = await import('../notifications/firebase.service.js');
+        await notifyOwnerSafely({ ownerType: OWNER_TYPE.seller, ownerId: r._id }, { title, body: message, data: { type: 'document_rejected', link: '/seller/outlet-info' } });
+    } catch (e) {
+        logger.warn(`[KYC] could not tell store ${r._id} about a rejected document: ${e?.message}`);
+    }
+}
 
 async function notifyOwner(type, r, to, reason, rejectedDocs) {
     const build = MESSAGES[to];

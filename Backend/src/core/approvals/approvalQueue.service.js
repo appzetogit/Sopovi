@@ -6,7 +6,8 @@ import { Admin } from '../admin/admin.model.js';
 import { AdminRole } from '../admin/adminRole.model.js';
 import { buildAccess, hasPermission } from '../admin/adminAccess.js';
 import { canManage } from '../admin/staff.service.js';
-import { ACCOUNT_STATUS_LABELS, PERMISSIONS } from '../kyc/accountStatus.constants.js';
+import { documentsOf } from '../kyc/accountStatus.service.js';
+import { ACCOUNT_STATUS_LABELS, DOCUMENTS, PERMISSIONS } from '../kyc/accountStatus.constants.js';
 import { getMakerCheckerSettings } from './makerChecker.service.js';
 
 // One list of IDs waiting on someone: sellers, riders and staff.
@@ -64,6 +65,23 @@ const staffItem = (a, roleName, slaHours) => {
 const SELLER_FIELDS = 'sellerName accountStatus statusReason statusChangedAt preparedById preparedByName preparedAt zoneId createdAt statusHistory';
 const RIDER_FIELDS = 'name phone accountStatus statusReason statusChangedAt preparedById preparedByName preparedAt zoneId createdAt';
 
+/** Live stores that changed a document (bank, PAN, GST…): still selling, but the new one is unchecked. */
+async function liveStoresWithChangedDocuments(sla) {
+    const docs = DOCUMENTS.seller;
+    const stores = await Seller.find({ accountStatus: 'active', $or: docs.map((d) => ({ [`kyc.${d.key}.status`]: 'pending' })) })
+        .select([SELLER_FIELDS, 'kyc', ...docs.flatMap((d) => d.fields)].join(' ')).limit(LIMIT).lean();
+    return stores.flatMap((r) => {
+        const waiting = documentsOf('seller', r, { forOwner: true }).filter((d) => d.status === 'pending');
+        if (!waiting.length) return [];
+        const since = waiting.map((d) => r.kyc?.[d.key]?.submittedAt).filter(Boolean).sort((a, b) => a - b)[0] || r.statusChangedAt || r.createdAt;
+        return [idItem('seller', r, sla, {
+            statusLabel: `Live – check ${waiting.map((d) => d.label).join(', ')}`,
+            since,
+            ...ageOf(since, sla),
+        })];
+    });
+}
+
 export async function getApprovalQueue(viewer, box = 'waiting') {
     const settings = await getMakerCheckerSettings();
     const sla = settings.slaHours;
@@ -77,6 +95,7 @@ export async function getApprovalQueue(viewer, box = 'waiting') {
                 .select(SELLER_FIELDS).sort({ statusChangedAt: 1 }).limit(LIMIT).lean();
             items.push(...sellers.map((r) => idItem('seller', r, sla)));
         }
+        if (can(viewer, 'seller', 'verify')) items.push(...await liveStoresWithChangedDocuments(sla));
         if (can(viewer, 'rider', 'verify') || can(viewer, 'rider', 'activate')) {
             const notMine = viewer.isOwner || !settings.rider ? {} : { preparedById: { $ne: me } };
             const riders = await DeliveryPartner.find({ accountStatus: { $in: REVIEW_STATES }, ...notMine })

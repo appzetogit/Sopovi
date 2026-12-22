@@ -57,6 +57,7 @@ import { Order } from '../../orders/models/order.model.js';
 import { isCancelledOrder, CANCELLED_ORDER_STATUSES } from '../../orders/services/order.helpers.js';
 import { OrderTransaction } from '../../orders/models/orderTransaction.model.js';
 import { SellerWithdrawal } from '../../seller/models/sellerWithdrawal.model.js';
+import { refreshSellerSettlementSafely } from '../../seller/services/sellerSettlement.service.js';
 import { DeliveryWithdrawal } from '../../delivery/models/deliveryWithdrawal.model.js';
 import { DeliveryWallet } from '../../delivery/models/deliveryWallet.model.js';
 import { DeliveryCashDeposit } from '../../delivery/models/deliveryCashDeposit.model.js';
@@ -5887,6 +5888,7 @@ async function updateWithdrawalStatus__impl(id, { status, adminNote, rejectionRe
     ).populate('sellerId', 'sellerName').lean();
 
     if (!updated) throw new ValidationError('Withdrawal request not found');
+    if (updated.sellerId?._id) await refreshSellerSettlementSafely(updated.sellerId._id);
     return updated;
 }
 

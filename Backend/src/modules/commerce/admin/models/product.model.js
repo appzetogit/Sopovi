@@ -80,6 +80,8 @@ const productSchema = new mongoose.Schema(
          * `image` rather than assuming this is populated.
          */
         images: { type: [String], default: [] },
+        /** The link the photo came from in the last Excel upload, so the same sheet does not fetch it again. */
+        imageSourceUrl: { type: String, trim: true, select: false },
         // Optional veg / non-veg mark; null for products it does not apply to. See shared/foodType.js.
         foodType: { type: String, enum: ['Veg', 'Non-Veg', null], default: null },
         /** Manufacturer, for the grocery listing where two sellers stock the same product. */

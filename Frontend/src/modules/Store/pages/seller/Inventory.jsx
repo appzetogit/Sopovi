@@ -2648,7 +2648,7 @@ export default function Inventory() {
                         <div className="flex-1 min-w-0">
                           <h3 className="text-base font-black text-slate-900 mb-1">Step 1: Get Template</h3>
                           <p className="text-sm text-slate-500 font-medium mb-2 leading-relaxed">Download our pre-formatted Excel template to ensure data compatibility.</p>
-                          <p className="text-xs text-slate-500 mb-4 leading-relaxed">Optional columns: Sell in Quick / Sell in Shop (Yes/No) and Quick / Shop stock. Leave blank to keep the current value. You can only choose channels your store is approved for.</p>
+                          <p className="text-xs text-slate-500 mb-4 leading-relaxed">Optional: Brand, MRP, GST %, SKU, Sell in Quick / Shop, stock, and up to 10 variants with size and colour. A blank cell keeps the current value, and variants you leave out stay. You can only choose channels your store is approved for.</p>
                           <button
                             onClick={handleDownloadTemplate}
                             className="inline-flex items-center gap-2 px-6 py-3 bg-white border border-slate-200 rounded-2xl text-sm font-bold text-slate-700 hover:bg-blue-600 hover:text-white hover:border-blue-600 transition-all shadow-sm"

@@ -187,6 +187,8 @@ export async function notifyLowStock(itemId, variantId, channel = 'quick') {
       body: count > 0 ? `Only ${count} left of ${label} in ${where}.` : `${label} is out of stock in ${where}.`,
       data: {
         type: 'low_stock',
+        // The seller app's stock screen; the website sends /stock to its inventory page.
+        link: '/stock',
         channel,
         productId: String(p._id),
         variantId: variantId ? String(variantId) : '',

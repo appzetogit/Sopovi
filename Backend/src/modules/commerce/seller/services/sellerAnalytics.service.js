@@ -29,6 +29,17 @@ const MAX_RANGE_DAYS = 366;
  */
 const DATE_FIELD = '$createdAt';
 
+/**
+ * An order's sales are the value of its items, the same figure the product and
+ * category lists add up. `pricing.total` also holds tax and the delivery and
+ * platform fees, which are not the seller's.
+ */
+const ITEM_SALES = {
+    $sum: {
+        $map: { input: { $ifNull: ['$items', []] }, as: 'i', in: { $multiply: ['$$i.price', '$$i.quantity'] } },
+    },
+};
+
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 /**
@@ -95,7 +106,8 @@ export async function getSellerAnalytics(sellerId, query = {}) {
                     {
                         $group: {
                             _id: '$_window',
-                            sales: { $sum: '$pricing.total' },
+                            sales: { $sum: ITEM_SALES },
+                            customerPaid: { $sum: '$pricing.total' },
                             orders: { $sum: 1 },
                             itemsSold: { $sum: { $sum: '$items.quantity' } },
                         },
@@ -108,7 +120,7 @@ export async function getSellerAnalytics(sellerId, query = {}) {
                             _id: {
                                 $dateToString: { format: '%Y-%m-%d', date: DATE_FIELD, timezone: TIMEZONE },
                             },
-                            sales: { $sum: '$pricing.total' },
+                            sales: { $sum: ITEM_SALES },
                             orders: { $sum: 1 },
                             itemsSold: { $sum: { $sum: '$items.quantity' } },
                         },
@@ -180,6 +192,8 @@ export async function getSellerAnalytics(sellerId, query = {}) {
         from,
         to,
         totalSales: round2(current.sales),
+        // What customers paid in all, with tax and fees and after discounts.
+        totalCustomerPaid: round2(current.customerPaid),
         totalOrders: current.orders,
         // Guarded rather than computed: an empty window would otherwise divide
         // by zero and return NaN, which serialises to null and renders blank.

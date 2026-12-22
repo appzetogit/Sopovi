@@ -23,7 +23,7 @@ test('the registered routes match the snapshot', () => {
         fs.writeFileSync(SNAPSHOT, routes.join('\n') + '\n');
         return;
     }
-    const expected = fs.readFileSync(SNAPSHOT, 'utf8').split('\n').filter(Boolean);
+    const expected = fs.readFileSync(SNAPSHOT, 'utf8').split(/\r?\n/).filter(Boolean);
     const have = new Set(routes);
     const want = new Set(expected);
     assert.deepEqual(

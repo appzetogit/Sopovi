@@ -14,7 +14,7 @@ const errorHandler = (err, req, res, next) => {
             statusCode = 413;
             message = `File is too large. Maximum size is ${MAX_UPLOAD_MB}MB.`;
         } else if (err.code === 'LIMIT_FILE_COUNT') {
-            message = 'Only one file can be uploaded at a time';
+            message = 'Too many files in one upload. Please send fewer at a time.';
         } else {
             message = err.message || 'Invalid upload';
         }

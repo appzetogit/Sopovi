@@ -383,8 +383,9 @@ export async function updateSellerProductStock(sellerId, entries = []) {
     for (const entry of entries) {
         const productId = toStr(entry?.itemId ?? entry?.id ?? entry?._id);
         const variantId = toStr(entry?.variantId);
+        const channel = toStr(entry?.channel).toLowerCase() || null;
         if (!productId || !mongoose.Types.ObjectId.isValid(productId)) {
-            failed.push({ itemId: productId, variantId: variantId || null, reason: 'Invalid item id' });
+            failed.push({ itemId: productId, variantId: variantId || null, channel, reason: 'Invalid item id' });
             continue;
         }
         try {
@@ -393,7 +394,7 @@ export async function updateSellerProductStock(sellerId, entries = []) {
                 : await updateProductStock(context.sellerId, productId, entry);
             updated.push(row);
         } catch (err) {
-            failed.push({ itemId: productId, variantId: variantId || null, reason: err?.message || 'Update failed' });
+            failed.push({ itemId: productId, variantId: variantId || null, channel, reason: err?.message || 'Update failed' });
         }
     }
 

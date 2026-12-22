@@ -87,6 +87,9 @@ const AppRoutes = () => {
       {/* Old seller portal paths under /food */}
       <Route path="/food/seller/*" element={<RedirectToSeller />} />
 
+      {/* Low-stock alerts link to the seller app's stock screen */}
+      <Route path="/stock" element={<Navigate to="/seller/inventory" replace />} />
+
       {/* Old customer paths: /food/user/* → / */}
       <Route path="/food/user/*" element={<RedirectFromLegacyUser />} />
       {/* Customer pages moved to the root; many links still say /user/... */}

@@ -129,6 +129,8 @@ export async function getSellerFinance(sellerId, query = {}) {
             discountSellerBearPercentage: discountSplit.sellerBearPercentage,
             paymentMethod: tx?.paymentMethod || order.payment?.method || 'cash',
             orderStatus: order.orderStatus,
+            isSettled: Boolean(tx?.settlement?.isSellerSettled),
+            settledAt: tx?.settlement?.sellerSettledAt || null,
             status: tx?.status || (order.payment?.status === 'paid' ? 'captured' : 'pending')
         };
     };
@@ -143,7 +145,7 @@ export async function getSellerFinance(sellerId, query = {}) {
     );
 
     // Lifetime withdrawals and subscription wallet-deductions reduce the visible balance.
-    const [committedWithdrawalsAgg, walletDeductionsAgg, outstandingSummary] = await Promise.all([
+    const [committedWithdrawalsAgg, walletDeductionsAgg, outstandingSummary, lastPaid] = await Promise.all([
         SellerWithdrawal.aggregate([
             {
                 $match: {
@@ -169,7 +171,11 @@ export async function getSellerFinance(sellerId, query = {}) {
         ]),
         isSellerSubscriptionEnabled
             ? getOutstandingSummary(sellerId)
-            : Promise.resolve({ lockedAmount: 0, openInvoices: [], monthsLabel: '' })
+            : Promise.resolve({ lockedAmount: 0, openInvoices: [], monthsLabel: '' }),
+        SellerWithdrawal.findOne({ sellerId: rid, status: 'approved' })
+            .sort({ processedAt: -1 })
+            .select('amount transactionId processedAt')
+            .lean()
     ]);
     const totalCommittedWithdrawals = Number(committedWithdrawalsAgg?.[0]?.total || 0);
     const totalWalletDeductions = Number(walletDeductionsAgg?.[0]?.total || 0);
@@ -189,7 +195,11 @@ export async function getSellerFinance(sellerId, query = {}) {
         withdrawableBalance: availableBalance,
         netAvailable: Math.max(0, availableBalance - lockedAmount), // Net amount that is ACTUALLY withdrawable
         totalOrders: allCompletedOrders.length,
-        payoutDate: null,
+        // Payouts are made on request, not on a schedule: this is the last one made.
+        payoutDate: lastPaid?.processedAt || null,
+        lastPayout: lastPaid
+            ? { amount: lastPaid.amount, transactionId: lastPaid.transactionId || '', paidAt: lastPaid.processedAt || null }
+            : null,
         orders: completedOrdersPage.orders,
         pagination: completedOrdersPage.pagination
     };

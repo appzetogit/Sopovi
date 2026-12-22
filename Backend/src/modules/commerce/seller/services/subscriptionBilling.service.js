@@ -1,3 +1,4 @@
+import { refreshSellerSettlementSafely } from "./sellerSettlement.service.js";
 import mongoose from "mongoose";
 import { Seller } from "../models/seller.model.js";
 import { Order } from "../../orders/models/order.model.js";
@@ -541,6 +542,7 @@ export async function applyWalletDeduction(invoiceId, amount, admin, remarks, { 
   const tx = await appendTransaction(updated, "wallet_deduction", deductAmount, admin, remarks, {
     method: "wallet",
   });
+  await refreshSellerSettlementSafely(updated.sellerId);
 
   await notifySellerBilling(
     updated.sellerId,

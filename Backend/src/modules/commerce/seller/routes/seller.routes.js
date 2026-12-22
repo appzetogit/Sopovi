@@ -2,7 +2,7 @@ import { getOwnAccountKyc } from '../../../../core/kyc/accountStatus.service.js'
 import { resubmitController } from '../../shared/resubmitApplication.js';
 import { Seller } from '../models/seller.model.js';
 import express from 'express';
-import { upload } from '../../../../middleware/upload.js';
+import { upload, uploadUpTo } from '../../../../middleware/upload.js';
 import {
     registerSellerController,
     createOnboardingFeeOrderController,
@@ -95,7 +95,7 @@ const requireSeller = (req, res, next) => {
     next();
 };
 
-const uploadFields = upload.fields([
+const uploadFields = uploadUpTo(27).fields([
     { name: 'profileImage', maxCount: 1 },
     { name: 'panImage', maxCount: 1 },
     { name: 'aadhaarFrontImage', maxCount: 1 },
@@ -199,7 +199,7 @@ router.post(
     '/profile/cover-images',
     authMiddleware,
     requireSeller,
-    upload.array('files', 20),
+    uploadUpTo(20).array('files', 20),
     async (req, res, next) => {
         await invalidateCache('seller_detail:*');
         next();
@@ -210,7 +210,7 @@ router.post(
     '/profile/menu-images',
     authMiddleware,
     requireSeller,
-    upload.array('files', 20),
+    uploadUpTo(20).array('files', 20),
     async (req, res, next) => {
         await invalidateCache('seller_menu:*');
         next();
@@ -225,7 +225,7 @@ router.get('/app-banners', authMiddleware, requireSeller, listBannersForSellerAp
 // at pickup so they can visually identify the shop.
 router.get('/media', authMiddleware, requireSeller, getMediaController);
 router.post('/media/cover-image', authMiddleware, requireSeller, upload.single('file'), uploadCoverImageController);
-router.post('/media/gallery', authMiddleware, requireSeller, upload.array('files', 10), uploadGalleryImagesController);
+router.post('/media/gallery', authMiddleware, requireSeller, uploadUpTo(10).array('files', 10), uploadGalleryImagesController);
 router.delete('/media/gallery', authMiddleware, requireSeller, deleteGalleryImageController);
 
 // Banners shown on the public seller page (/sellers/:id -> coverImages).
@@ -237,7 +237,7 @@ router.post(
     '/banners',
     authMiddleware,
     requireSeller,
-    upload.array('files', 10),
+    uploadUpTo(10).array('files', 10),
     uploadBannersController
 );
 router.delete('/banners', authMiddleware, requireSeller, deleteBannerController);

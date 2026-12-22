@@ -1,3 +1,4 @@
+import { toast } from "sonner"
 import { useState, useMemo, useRef, useEffect } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import { motion, AnimatePresence } from "framer-motion"
@@ -1685,7 +1686,7 @@ export default function HubFinance() {
                             setShowWithdrawalModal(false);
                             setShowRestrictionModal(true);
                           } else {
-                            console.error('Submission failed:', response.data?.message);
+                            toast.error(response.data?.message || 'Could not submit the withdrawal. Please try again.');
                           }
                         }
                       } catch (error) {
@@ -1695,7 +1696,7 @@ export default function HubFinance() {
                           setShowWithdrawalModal(false);
                           setShowRestrictionModal(true);
                         } else if (error.response?.status !== 401) {
-                          console.error('Withdrawal error:', message);
+                          toast.error(message || 'Could not submit the withdrawal. Please try again.');
                         }
                       } finally {
                         setSubmittingWithdrawal(false)

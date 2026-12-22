@@ -2033,12 +2033,20 @@ export async function listOrdersSeller(sellerId, query) {
   const searchRaw = String(query?.search || query?.orderId || "").trim();
   if (searchRaw) {
     const escaped = searchRaw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const byText = { $regex: escaped, $options: "i" };
+    // Orders keep the name on the delivery address; the account can have another.
+    const buyers = await User.find({
+      _id: { $in: await Order.distinct("userId", { sellerId: filter.sellerId }) },
+      name: byText,
+    }).distinct("_id");
     filter.$and = [
       ...(Array.isArray(filter.$and) ? filter.$and : []),
       {
         $or: [
-          { orderId: { $regex: escaped, $options: "i" } },
-          { order_id: { $regex: escaped, $options: "i" } },
+          { orderId: byText },
+          { order_id: byText },
+          { customerName: byText },
+          { userId: { $in: buyers } },
         ],
       },
     ];

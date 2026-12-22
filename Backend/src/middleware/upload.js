@@ -36,5 +36,16 @@ export const upload = multer({
     limits: { fileSize: MAX_UPLOAD_BYTES, files: MAX_UPLOAD_FILES },
 });
 
+/**
+ * For routes that take a set of photos at once (gallery, banners, store
+ * registration), which is more than the shared cap. The whole request still has
+ * to fit nginx's client_max_body_size (55MB), so more files does not mean more
+ * memory.
+ */
+export const uploadUpTo = (files) => multer({
+    storage,
+    limits: { fileSize: MAX_UPLOAD_BYTES, files },
+});
+
 export const MAX_UPLOAD_MB = Math.floor(MAX_UPLOAD_BYTES / (1024 * 1024));
 

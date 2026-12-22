@@ -57,7 +57,17 @@ Login outcomes:
 | PATCH | `/seller/products/stock` | Bulk stock update (below) |
 | GET | `/seller/products/low-stock` | Products at or under their threshold |
 | GET | `/seller/bulk-upload/template` | XLSX template |
-| POST | `/seller/bulk-upload` | Multipart `file`: the filled template |
+| POST | `/seller/bulk-upload` | Multipart `file`: the filled template (below) |
+
+**Excel upload:** returns `{ success, failed, details: [{ row, item, error }] }`;
+`success` counts only rows that were saved. A row whose item name the store
+already has updates that product: blank cells keep the current value, variants
+are matched by name (else size/colour, else SKU) and keep their stock, photos
+and ids, and variants not in the sheet stay. It goes back for approval only if
+something customers see changed (price, variants, description, photo, category,
+veg mark, preparation time). Optional columns: `Brand`, `MRP`, `GST %`, `SKU`,
+and for each variant `MRP`, `SKU`, `Size`, `Colour`. The template has 10
+variants; add `Variant 11 Name` and so on for more. Up to 500 items a file.
 
 Product fields accepted on create and update:
 
@@ -105,13 +115,15 @@ The create and update responses return the product under `data.product`.
 `{ items: [...] }`) of up to 500 entries:
 
 ```json
-[{ "itemId": "…", "stockQty": 40, "lowStockThreshold": 5, "maxQtyPerOrder": 6, "isAvailable": true }]
+[{ "itemId": "…", "channel": "quick", "qty": 40, "lowStockThreshold": 5, "maxQtyPerOrder": 6, "isAvailable": true }]
 ```
 
-Add `variantId` to an entry to set that variant instead: its `stockQty`
-(`null` hands it back to the shared count), `lowStockThreshold` or `isActive`.
+`channel` (`quick` or `shop`) is required with `qty` or `lowStockThreshold`; `qty`
+is the new count, `null` for not counted. Add `variantId` to set that variant
+instead (`qty: null` hands it back to the shared count), or its `isActive`.
 
-It returns per-item `updated` and `failed` lists, so one bad id doesn't reject
+It returns per-item `updated` and `failed` lists (`failed` entries carry
+`itemId`, `variantId`, `channel` and `reason`), so one bad id doesn't reject
 the rest. A product is hidden from customers automatically once nothing on it
 can be sold, and comes back on restock unless you switched it off by hand. The
 low-stock list includes variants counted on their own (with `variantId`).
@@ -131,7 +143,7 @@ low-stock list includes variants counted on their own (with `variantId`).
 |---|---|---|
 | GET | `/seller/orders` | The store's orders (paginated) |
 | GET | `/seller/orders/:orderId` | One order |
-| PATCH | `/seller/orders/:orderId/status` | `{ orderStatus, note? }` |
+| PATCH | `/seller/orders/:orderId/status` | `{ orderStatus, note?, reason? }` |
 | POST | `/seller/orders/:orderId/resend-notification` | Re-alert riders for an order nobody has accepted |
 | POST | `/seller/orders/:orderId/shipment` | Create a shipment for the order |
 | GET | `/seller/orders/:orderId/shipment/track` | Track the shipment |
@@ -139,7 +151,10 @@ low-stock list includes variants counted on their own (with `variantId`).
 
 `orderStatus` a seller can set: `confirmed` (accept), `preparing`,
 `ready_for_pickup`, or `cancelled_by_seller` (reject). The rider moves the
-order on from pickup.
+order on from pickup. A Shop order (`fulfilmentMode: "standard"`) goes
+`created` → `confirmed` → `preparing`, and rejecting it while `created` needs
+`reason`: `out_of_stock`, `size_unavailable`, `cannot_ship` or `other` (with
+`note`). See [FLUTTER_SELLER_UPDATES.md](FLUTTER_SELLER_UPDATES.md).
 
 New orders arrive as a push notification and as the `new_order` socket event
 in the store's room. Status changes arrive as `order_status_update`.
@@ -153,7 +168,7 @@ in the store's room. Status changes arrive as `order_status_update`.
 | PATCH | `/seller/my-offers/:id/status` | Enable / disable |
 | DELETE | `/seller/my-offers/:id` | |
 | GET | `/seller/banners` | Store page banners |
-| POST | `/seller/banners` | Multipart |
+| POST | `/seller/banners` | Multipart `files`, up to 10 (55 MB in all) |
 | PATCH | `/seller/banners/order` | Reorder |
 | DELETE | `/seller/banners` | |
 | GET | `/seller/app-banners` | Announcements from the admin for the seller app |
@@ -162,8 +177,8 @@ in the store's room. Status changes arrive as `order_status_update`.
 
 | Method | Path | |
 |---|---|---|
-| GET | `/seller/finance` | Earnings, commission, settlements |
-| GET | `/seller/analytics` | Sales dashboard |
+| GET | `/seller/finance` | Earnings, commission, settlements. `wallet.payoutDate` and `wallet.lastPayout` (`amount`, `transactionId`, `paidAt`) are the last paid withdrawal; each order has `isSettled` / `settledAt` |
+| GET | `/seller/analytics` | Sales dashboard, by order date. Sales are item value, without tax and fees; `totalCustomerPaid` includes them |
 | POST | `/seller/withdraw` | Request a payout |
 | GET | `/seller/withdrawals` | Payout history |
 | GET | `/payments/seller/:sellerId/wallet` | Wallet (own `sellerId` only) |

@@ -836,7 +836,7 @@ export default function Category() {
                             placeholder="Leave empty to inherit from parent (or none)"
                           />
                           <p className="mt-1 text-xs text-slate-500">
-                            Platform commission on items in this category. Used when the seller has no commission rule of its own.
+                            Added on top of the seller's price: at 10%, a ₹500 item sells for ₹550 and the seller gets ₹500. Changing it changes customer prices at once. Used when the seller has no commission rule of its own.
                           </p>
                         </div>
 

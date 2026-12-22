@@ -1,3 +1,4 @@
+import { assertCustomerPriceWithinMrp } from '../../shared/commission.js';
 import mongoose from 'mongoose';
 import { applyCategoryAttributes, assertSellerMayListInCategory } from '../../admin/services/attribute.service.js';
 import { syncProductAvailability } from '../../orders/services/inventory.service.js';
@@ -569,6 +570,7 @@ export async function createSellerProduct(sellerId, body = {}) {
     await assertSubcategoryChosen(body, categoryObjectId, subcategoryScope(context));
     await assertSellerMayListInCategory(await loadSellerLicence(sellerId), categoryObjectId);
     const variants = await applyCategoryAttributes(categoryObjectId, rawVariants);
+    await assertCustomerPriceWithinMrp({ sellerId, categoryId: categoryObjectId, price, mrp: catalogFields.mrp, variants });
 
     const doc = await Product.create({
         sellerId,
@@ -678,6 +680,10 @@ export async function updateSellerProduct(sellerId, productId, body = {}) {
             update.variants ?? existing.variants ?? [],
         );
         if (update.variants !== undefined) update.variants = checked;
+    }
+
+    if (['price', 'mrp', 'variants', 'categoryId'].some((key) => update[key] !== undefined)) {
+        await assertCustomerPriceWithinMrp({ ...existing, ...update, sellerId });
     }
 
     const CRITICAL_APPROVAL_FIELDS = [

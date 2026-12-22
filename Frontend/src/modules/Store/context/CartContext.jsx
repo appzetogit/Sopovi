@@ -2,7 +2,7 @@
 import { cartStorageKeyFor } from "@store/context/StoreModeContext"
 import { createContext, useContext, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { buildCartLineId } from "@store/utils/productVariants"
-import { userAPI } from "@/services/api"
+import { catalogAPI, userAPI } from "@/services/api"
 import { toast } from "sonner"
 import CartReplaceDialog from "@store/components/user/CartReplaceDialog"
 const debugLog = (...args) => {}
@@ -303,6 +303,39 @@ export function CartProvider({ children, mode = "shop" }) {
     return () => {
       alive = false
       window.removeEventListener("userAuthChanged", restore)
+    }
+  }, [mode])
+
+  // A cart kept on this device holds the prices of the day it was filled. Refresh
+  // them once per visit, so the cart shows what the server is going to charge.
+  useEffect(() => {
+    const ids = [...new Set(normalizeCartData(cartRef.current).map((line) => line.itemId))].filter((id) => /^[a-f\d]{24}$/i.test(id))
+    if (!ids.length) return undefined
+    let alive = true
+    Promise.allSettled(ids.map((id) => catalogAPI.getProduct(id))).then((results) => {
+      if (!alive) return
+      const products = new Map()
+      results.forEach((r, i) => {
+        const product = r.status === "fulfilled" ? r.value?.data?.data?.product : null
+        if (product) products.set(ids[i], product)
+      })
+      const freshPrice = (line) => {
+        const product = products.get(line.itemId)
+        const source = line.variantId ? product?.variants?.find((v) => String(v._id || v.id) === line.variantId) : product
+        const price = Number(source?.price)
+        return price > 0 && price !== line.price ? price : null
+      }
+      if (!normalizeCartData(cartRef.current).some((line) => freshPrice(line) != null)) return
+      setCart((prev) =>
+        normalizeCartData(prev).map((line) => {
+          const price = freshPrice(line)
+          return price == null ? line : { ...line, price, variantPrice: price, otherPrice: line.otherPrice > price ? line.otherPrice : 0 }
+        }),
+      )
+      toast.info("Some prices in your cart were updated")
+    })
+    return () => {
+      alive = false
     }
   }, [mode])
 

@@ -1,3 +1,4 @@
+import { assertCustomerPriceWithinMrp, forCustomer, loadCommission } from '../../shared/commission.js';
 import mongoose from 'mongoose';
 import { orderFulfilmentModeFilter } from '../validators/adminPanel.validator.js';
 import { applyCategoryAttributes } from './attribute.service.js';
@@ -3687,6 +3688,7 @@ export async function getProducts(query) {
         : [];
     const sellerMap = new Map(sellers.map((r) => [String(r._id), r.sellerName]));
 
+    const commission = await loadCommission();
     const products = list.map((f) => ({
         id: f._id,
         _id: f._id,
@@ -3699,6 +3701,7 @@ export async function getProducts(query) {
         weightGrams: f.weightGrams || null,
         dimensions: formatDimensions(f.dimensions),
         price: getProductDisplayPrice(f),
+        customerPrice: getProductDisplayPrice(forCustomer(f, commission)),
         otherPrice: getProductDisplayOtherPrice(f),
         variants: serializeProductVariants(f.variants, { product: f }),
         variations: serializeProductVariants(f.variants, { product: f }),
@@ -3880,6 +3883,7 @@ export async function createProduct(body) {
     });
     await assertSubcategoryChosen(body, categoryId, { sellerId: seller._id, zoneId: seller.zoneId });
     const checkedVariants = await applyCategoryAttributes(categoryId, variants);
+    await assertCustomerPriceWithinMrp({ sellerId: seller._id, categoryId, price, mrp: body.mrp, variants: checkedVariants });
 
     const doc = new Product({
         sellerId,
@@ -3990,6 +3994,9 @@ export async function updateProduct(id, body) {
     if (pricingUpdate.variants !== undefined || body.categoryId !== undefined) {
         const checked = await applyCategoryAttributes(doc.categoryId, doc.toObject().variants || []);
         if (pricingUpdate.variants !== undefined) doc.variants = checked;
+    }
+    if (['price', 'mrp', 'variants', 'categoryId'].some((path) => doc.isModified(path))) {
+        await assertCustomerPriceWithinMrp(doc.toObject());
     }
     await doc.save();
     await syncProductAvailability(doc._id);

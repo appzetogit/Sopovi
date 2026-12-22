@@ -1,4 +1,4 @@
-import { finalPriceOf, loadPriceCharges } from '../../shared/finalPrice.js';
+import { forCustomer, loadPriceCharges } from '../../shared/finalPrice.js';
 import mongoose from 'mongoose';
 import { Order } from '../../orders/models/order.model.js';
 import { Product } from '../../admin/models/product.model.js';
@@ -80,7 +80,7 @@ const lowestPrice = (p) => {
     return active.length ? Math.min(...active.map((v) => Number(v.price))) : Number(p.price) || 0;
 };
 
-const toCard = (p, channel, charges) => ({
+const card = (p, channel) => ({
     _id: p._id,
     name: p.name,
     brand: p.brand || '',
@@ -89,13 +89,15 @@ const toCard = (p, channel, charges) => ({
     price: p.price,
     mrp: p.mrp || p.otherPrice || p.price,
     displayPrice: lowestPrice(p),
-    finalPrice: finalPriceOf(lowestPrice(p), p.gstRate, charges),
+    finalPrice: lowestPrice(p),
     rating: p.rating || 0,
     sellerId: p.sellerId,
     categoryId: p.categoryId || null,
     hasVariants: Array.isArray(p.variants) && p.variants.length > 0,
     inStock: channel ? p.availableIn?.[channel] !== false : p.isAvailable !== false,
 });
+
+const toCard = (p, channel, charges) => card(forCustomer(p, charges), channel);
 
 /** Only buyable in this storefront: approved, listed and in stock in the channel, from a seller approved for it. */
 async function buyableFilter(mode) {

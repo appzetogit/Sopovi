@@ -23,6 +23,7 @@ import { sellerAPI, uploadAPI } from "@store/api"
 import { toast } from "sonner"
 import { ImageSourcePicker } from "@store/components/ImageSourcePicker"
 import { isFlutterBridgeAvailable } from "@store/utils/imageUploadUtils"
+import CustomerPricePreview from "@store/components/seller/CustomerPricePreview"
 import { CHANNELS, isChannelApproved } from "@store/components/seller/channels"
 import {
   ProductChannelFields,
@@ -1101,7 +1102,7 @@ export default function ItemDetailsPage() {
               {variants.length === 0 ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div className="relative">
-                    <label className="block text-xs text-gray-600 mb-1">Base price</label>
+                    <label className="block text-xs text-gray-600 mb-1">Your price (you receive this)</label>
                     <div className="relative">
                       <input
                         type="text"
@@ -1157,6 +1158,11 @@ export default function ItemDetailsPage() {
                   Customers will see the lowest variant price first.
                 </div>
               )}
+
+              <CustomerPricePreview
+                categoryId={selectedCategoryId}
+                lines={variants.length ? variants.map((v) => ({ label: v.name || (v.attributes || []).map((a) => a.value).join(" / "), price: v.price })) : [{ label: "", price: basePrice }]}
+              />
 
               <ProductChannelFields
                 seller={sellerProfile}

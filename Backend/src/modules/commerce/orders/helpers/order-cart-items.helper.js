@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { Product } from '../../admin/models/product.model.js';
+import { commissionSplit, loadCommission } from '../../shared/commission.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 import {
   effectiveStockFor,
@@ -43,7 +44,8 @@ function toObjectIds(ids = []) {
     .map((id) => new mongoose.Types.ObjectId(id));
 }
 
-function resolveProductPrice(productDoc, rawItem) {
+/** The line's prices. `price` is the customer's; `sellerPrice` and the commission are kept with it. */
+function resolveProductPrice(productDoc, rawItem, commission) {
   const variantId = String(rawItem?.variantId || '').trim();
   const variants = Array.isArray(productDoc?.variants) ? productDoc.variants : [];
 
@@ -52,10 +54,11 @@ function resolveProductPrice(productDoc, rawItem) {
     if (!variant || variant.isActive === false) {
       throw new ValidationError(`${productDoc.name} is no longer available in the selected option`);
     }
-    const price = Number(variant.price) || 0;
+    const split = commissionSplit(Number(variant.price) || 0, productDoc, variant, commission);
+    const { price } = split;
     const otherPrice = Number(variant.otherPrice) || 0;
     return {
-      price,
+      ...split,
       otherPrice: otherPrice > price ? otherPrice : 0,
       variantId,
       variantName: String(variant.name || rawItem?.variantName || '').trim(),
@@ -72,10 +75,11 @@ function resolveProductPrice(productDoc, rawItem) {
     throw new ValidationError(`Please select an option for ${productDoc.name}`);
   }
 
-  const price = Number(productDoc.price) || 0;
+  const split = commissionSplit(Number(productDoc.price) || 0, productDoc, null, commission);
+  const { price } = split;
   const otherPrice = Number(productDoc.otherPrice) || 0;
   return {
-    price,
+    ...split,
     otherPrice: otherPrice > price ? otherPrice : 0,
     variantId: '',
     variantName: '',
@@ -107,6 +111,7 @@ export async function resolveOrderCartItems(sellerId, rawItems = [], { channel =
       }).lean()
     : [];
 
+  const commission = await loadCommission();
   const productById = new Map(productDocs.map((doc) => [String(doc._id), doc]));
 
   const resolved = [];
@@ -150,7 +155,7 @@ export async function resolveOrderCartItems(sellerId, rawItems = [], { channel =
         );
       }
 
-      const { variant, ...pricing } = resolveProductPrice(productDoc, rawItem);
+      const { variant, ...pricing } = resolveProductPrice(productDoc, rawItem, commission);
       const label = variant ? `${productDoc.name} (${variant.name})` : productDoc.name;
       if (variant && !variantChannelEnabled(productDoc, variant, channel)) {
         throw lineError(

@@ -1,3 +1,4 @@
+import { forCustomer, loadPriceCharges } from '../shared/finalPrice.js';
 import express from 'express';
 import mongoose from 'mongoose';
 
@@ -209,10 +210,11 @@ router.get('/product-detail', async (req, res, next) => {
             return notFoundPage(req, res, 'product');
         }
 
-        const product = await Product.findOne({ _id: id, approvalStatus: 'approved' })
-            .select('name description price image images sellerId')
+        const doc = await Product.findOne({ _id: id, approvalStatus: 'approved' })
+            .select('name description price mrp image images sellerId categoryId')
             .populate('sellerId', 'sellerName')
             .lean();
+        const product = forCustomer(doc, await loadPriceCharges());
 
         if (!product) return notFoundPage(req, res, 'product');
 

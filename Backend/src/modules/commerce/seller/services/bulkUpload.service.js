@@ -1,3 +1,4 @@
+import { assertCustomerPriceWithinMrp } from '../../shared/commission.js';
 import ExcelJS from 'exceljs';
 import mongoose from 'mongoose';
 import { Product } from '../../admin/models/product.model.js';
@@ -331,6 +332,10 @@ async function saveRow({ data, category: namedCategory, imageUrl, fetchImage, se
         const price = variants.length ? Math.min(...variants.map((v) => v.price)) : (data.price ?? existing?.price);
         if (price === undefined || (!existing && !(price > 0))) throw rowError('Base Price must be more than 0');
         assertWithinMrp(price, data.mrp ?? existing?.mrp, variants);
+        if (!existing || data.price !== undefined || data.mrp !== undefined || variantRows.length) {
+            await assertCustomerPriceWithinMrp({ sellerId: seller._id, categoryId: category._id, price, mrp: data.mrp ?? existing?.mrp, variants })
+                .catch((err) => { throw rowError(err.message); });
+        }
 
         const set = {
             categoryId: category._id,

@@ -220,6 +220,7 @@ export default function ProductsList() {
             categoryId: String(f.categoryId || ""),
             categoryName: f.categoryName || "",
             price: getProductDisplayPrice(f),
+            customerPrice: f.customerPrice ?? null,
             otherPrice: getProductDisplayOtherPrice(f),
             weightGrams: f.weightGrams || "",
             variants: getProductVariants(f),
@@ -525,7 +526,7 @@ export default function ProductsList() {
     const parsedOtherPrice = Number(productForm.otherPrice) || 0
 
     if (!hasVariants && (!Number.isFinite(parsedPrice) || parsedPrice <= 0)) {
-      toast.error("Base price must be greater than 0")
+      toast.error("Seller price must be greater than 0")
       return
     }
 
@@ -1149,7 +1150,10 @@ export default function ProductsList() {
               </div>
               <div className="grid grid-cols-2 gap-4 text-sm bg-slate-50 border border-slate-200 rounded-lg p-4">
                 <p><span className="font-semibold text-slate-700">Seller:</span> <span className="text-slate-900">{selectedProduct.sellerName || "-"}</span></p>
-                <p><span className="font-semibold text-slate-700">Price:</span> <span className="text-slate-900">{selectedProduct.variants?.length ? `Starting from \u20B9${selectedProduct.price}` : `\u20B9${selectedProduct.price}`}</span></p>
+                <p><span className="font-semibold text-slate-700">Seller price:</span> <span className="text-slate-900">{selectedProduct.variants?.length ? `Starting from \u20B9${selectedProduct.price}` : `\u20B9${selectedProduct.price}`}</span></p>
+                {selectedProduct.customerPrice != null && (
+                  <p><span className="font-semibold text-slate-700">Customer price:</span> <span className="text-slate-900">{`₹${selectedProduct.customerPrice} (commission ₹${Number((selectedProduct.customerPrice - selectedProduct.price).toFixed(2))})`}</span></p>
+                )}
                 <p><span className="font-semibold text-slate-700">Category:</span> <span className="text-slate-900">{selectedProduct.categoryName || "-"}</span></p>
                 
                 <p><span className="font-semibold text-slate-700">Approval:</span> <span className="text-slate-900 capitalize">{selectedProduct.approvalStatus || "-"}</span></p>
@@ -1279,7 +1283,7 @@ export default function ProductsList() {
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Base Price</label>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Seller Price (commission is added on top)</label>
                 <input
                   type="number"
                   min="0"

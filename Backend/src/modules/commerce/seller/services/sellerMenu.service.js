@@ -6,7 +6,7 @@ import { Category } from '../../admin/models/category.model.js';
 import { getProductDisplayOtherPrice, getProductDisplayPrice, serializeProductVariants } from '../../admin/services/productVariant.service.js';
 import { restoreExpiredProductAvailability } from './productAvailability.service.js';
 import { channelForFulfilmentMode, parseFulfilmentMode, fulfilmentModeProductFilter } from '../../search/validators/storefront.validator.js';
-import { loadPriceCharges, withFinalPrices } from '../../shared/finalPrice.js';
+import { forCustomer, loadPriceCharges, withFinalPrices } from '../../shared/finalPrice.js';
 import { isSellerApprovedFor, productChannelFields } from '../../shared/channels.js';
 import { productRatingFields } from '../../reviews/services/productReview.service.js';
 import { formatDimensions } from '../../orders/services/shipmentWeight.js';
@@ -16,7 +16,7 @@ const menuVariants = (product, channel) =>
     serializeProductVariants(product.variants, { product, channel })
         .filter((v) => !channel || v.enabledIn[channel]);
 
-/** `charges` (storefront menus only) adds each item's finalPrice. */
+/** `charges` (storefront menus only) shows customer prices; without it, the seller's own. */
 const buildMenuFromProducts = async (products = [], { channel = null, seller = undefined, charges = null } = {}) => {
     const categoryIds = Array.from(
         new Set(
@@ -38,7 +38,8 @@ const buildMenuFromProducts = async (products = [], { channel = null, seller = u
     const categoryMap = new Map(categoryDocs.map((doc) => [String(doc._id), doc]));
 
     const byCategory = new Map();
-    for (const product of products) {
+    for (const doc of products) {
+        const product = charges ? forCustomer(doc, charges) : doc;
         const categoryId = product?.categoryId ? String(product.categoryId) : '';
         const categoryDoc = categoryMap.get(categoryId) || null;
         const sectionName = (categoryDoc?.name || product?.categoryName || product?.category || 'Menu').trim() || 'Menu';
@@ -97,7 +98,7 @@ const buildMenuFromProducts = async (products = [], { channel = null, seller = u
             createdAt: product.createdAt,
             updatedAt: product.updatedAt
         };
-        byCategory.get(groupKey).items.push(charges ? withFinalPrices(item, product.gstRate, charges) : item);
+        byCategory.get(groupKey).items.push(charges ? withFinalPrices(item) : item);
     }
 
     const orderedGroups = Array.from(byCategory.values()).sort((a, b) => {

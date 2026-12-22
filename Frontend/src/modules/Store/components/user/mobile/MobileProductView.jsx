@@ -1,3 +1,4 @@
+import { priceText } from "@store/utils/finalPrice"
 import { useRef, useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import { ArrowLeft, ChevronRight, Heart, Search, Share2, ShoppingCart, Star, Store, Truck, Zap } from "lucide-react"
@@ -34,7 +35,6 @@ export default function MobileProductView({
   isValueEnabled,
   allImages = [],
   displayPrice,
-  priceNote = "",
   displayMrp,
   discountPercent,
   onAddToCart,
@@ -171,13 +171,12 @@ export default function MobileProductView({
 
         <div>
           <p className="flex flex-wrap items-baseline gap-x-2">
-            <span className="text-[26px] font-bold text-gray-900">₹{Number(displayPrice || 0).toLocaleString("en-IN")}</span>
+            <span className="text-[26px] font-bold text-gray-900">₹{priceText(displayPrice)}</span>
             {displayMrp > displayPrice ? (
-              <span className="text-[14px] text-gray-400 line-through">₹{Number(displayMrp).toLocaleString("en-IN")}</span>
+              <span className="text-[14px] text-gray-400 line-through">₹{priceText(displayMrp)}</span>
             ) : null}
             {discountPercent > 0 ? <span className="text-[14px] font-bold text-[#1E9E48]">{discountPercent}% OFF</span> : null}
           </p>
-          {priceNote ? <p className="text-[12px] text-gray-500">{priceNote}</p> : null}
         </div>
 
         {/* Delivery */}

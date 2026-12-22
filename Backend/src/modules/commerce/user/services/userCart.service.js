@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { User } from '../../../../core/users/user.model.js';
 import { UserCart } from '../models/userCart.model.js';
 import { ValidationError, NotFoundError } from '../../../../core/auth/errors.js';
+import { forCustomer, loadPriceCharges } from '../../shared/finalPrice.js';
 import { calculateOrderPricing } from '../../orders/services/order-pricing.service.js';
 import { normalizeFoodType } from '../../shared/foodType.js';
 import { Product } from '../../admin/models/product.model.js';
@@ -255,7 +256,8 @@ export async function getRevalidatedUserCart(userId, mode = 'shop') {
     if (!cart || !Array.isArray(cart.items) || cart.items.length === 0) return empty;
 
     const ids = [...new Set(cart.items.map((i) => i.itemId).filter((id) => mongoose.Types.ObjectId.isValid(id)))];
-    const products = await Product.find({ _id: { $in: ids }, approvalStatus: 'approved' }).lean();
+    const [docs, commission] = await Promise.all([Product.find({ _id: { $in: ids }, approvalStatus: 'approved' }).lean(), loadPriceCharges()]);
+    const products = docs.map((p) => forCustomer(p, commission));
     const productById = new Map(products.map((p) => [String(p._id), p]));
     const sellerIds = [...new Set(products.map((p) => String(p.sellerId)))];
     const sellers = await Seller.find({ _id: { $in: sellerIds } })

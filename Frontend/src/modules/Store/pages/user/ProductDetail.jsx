@@ -1,4 +1,4 @@
-import { CHARGES_NOTE, comparePrice, includesCharges, shownPrice } from "@store/utils/finalPrice"
+import { comparePrice, shownPrice, priceText } from "@store/utils/finalPrice"
 import { useStoreMode } from "@store/context/StoreModeContext"
 import { useState, useEffect, useMemo } from "react"
 import { useParams, Link, useNavigate } from "react-router-dom"
@@ -114,7 +114,6 @@ export default function ProductDetail() {
   const cartPrice = currentVariant ? currentVariant.price : (product?.price ?? 0)
   // Shown with GST and the platform fee; the cart's bill lists those separately.
   const displayPrice = shownPrice(product, currentVariant)
-  const priceNote = includesCharges(product, currentVariant) ? CHARGES_NOTE : ""
   // A variant without its own MRP uses the product's.
   const displayMrp = comparePrice(product, currentVariant)
   // The seller's "other platform price" is not an MRP and must not be called one.
@@ -255,7 +254,6 @@ export default function ProductDetail() {
             isValueEnabled={isValueEnabled}
             allImages={allImages}
             displayPrice={displayPrice}
-            priceNote={priceNote}
             displayMrp={displayMrp}
             discountPercent={discountPercent}
             onAddToCart={handleAddToCart}
@@ -285,7 +283,6 @@ export default function ProductDetail() {
           quantity={quantity}
           setQuantity={setQuantity}
           displayPrice={displayPrice}
-          priceNote={priceNote}
           displayMrp={displayMrp}
           discountPercent={discountPercent}
           onAddToCart={handleAddToCart}
@@ -416,21 +413,20 @@ export default function ProductDetail() {
               {/* Price Row */}
               <div className="flex items-baseline gap-3 mt-3">
                 <span className="text-3xl font-black text-gray-900 dark:text-white">
-                  ₹{displayPrice.toLocaleString()}
+                  ₹{priceText(displayPrice)}
                 </span>
                 {hasDiscount && (
                   <>
                     <span className="text-lg text-gray-400 line-through">
-                      ₹{displayMrp.toLocaleString()}
+                      ₹{priceText(displayMrp)}
                     </span>
                     <span className="text-sm font-bold text-emerald-600 dark:text-emerald-400">
-                      Save ₹{(displayMrp - displayPrice).toLocaleString()}
+                      Save ₹{priceText(displayMrp - displayPrice)}
                     </span>
                   </>
                 )}
               </div>
 
-              {priceNote ? <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{priceNote}</p> : null}
 
               {/* Availability & SKU */}
               <div className="flex items-center gap-3 mt-2">

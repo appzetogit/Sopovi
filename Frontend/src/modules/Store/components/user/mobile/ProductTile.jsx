@@ -1,5 +1,4 @@
-import { comparePrice, shownPrice } from "@store/utils/finalPrice"
-import ChargesNote from "@store/components/user/ChargesNote"
+import { comparePrice, shownPrice, priceText } from "@store/utils/finalPrice"
 import { useMemo, useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import { Heart, Minus, Plus, ShoppingCart, Star, Zap } from "lucide-react"
@@ -199,11 +198,10 @@ export default function ProductTile({ product, showSizes = true }) {
           </p>
         ) : null}
         <p className="flex flex-wrap items-baseline gap-x-1.5">
-          <span className="text-[15px] font-bold text-gray-900">₹{shown.toLocaleString("en-IN")}</span>
-          {mrp > shown ? <span className="text-[11px] text-gray-400 line-through">₹{mrp.toLocaleString("en-IN")}</span> : null}
+          <span className="text-[15px] font-bold text-gray-900">₹{priceText(shown)}</span>
+          {mrp > shown ? <span className="text-[11px] text-gray-400 line-through">₹{priceText(mrp)}</span> : null}
           {off > 0 ? <span className="text-[11px] font-bold text-[#1E9E48]">{off}% OFF</span> : null}
         </p>
-        <ChargesNote product={product} variant={variant} />
 
         {showSizes && sizes.length > 1 ? (
           <div className={`flex flex-wrap gap-1 ${nudge ? "wh-pop" : ""}`} role="radiogroup" aria-label="Size">

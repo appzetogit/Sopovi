@@ -1,4 +1,4 @@
-import { loadPriceCharges, withFinalPrices } from '../../shared/finalPrice.js';
+import { forCustomer, loadPriceCharges, withFinalPrices } from '../../shared/finalPrice.js';
 import mongoose from 'mongoose';
 import { ValidationError } from '../../../../core/auth/errors.js';
 import { UserFavorite } from '../models/userFavorite.model.js';
@@ -55,7 +55,7 @@ export const getUserFavorites = async (userId) => {
                   approvalStatus: 'approved'
               })
                   .select(
-                      'name description price otherPrice image images foodType sellerId rating totalRatings isAvailable variants mrp gstRate'
+                      'name description price otherPrice image images foodType sellerId categoryId rating totalRatings isAvailable variants mrp gstRate'
                   )
                   .lean()
             : []
@@ -73,7 +73,7 @@ export const getUserFavorites = async (userId) => {
         productIds,
         sellers: sellerIds.map((id) => sellerMap.get(id)).filter(Boolean),
         products: productIds.map((id) => productMap.get(id)).filter(Boolean)
-            .map((p) => withFinalPrices(p, p.gstRate, charges))
+            .map((p) => withFinalPrices(forCustomer(p, charges)))
     };
 };
 

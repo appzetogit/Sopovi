@@ -1,3 +1,4 @@
+import { forCustomer, loadCommission } from '../../shared/commission.js';
 import { CHANNELS, productChannelFields } from '../../shared/channels.js';
 import mongoose from 'mongoose';
 import { ValidationError } from '../../../../core/auth/errors.js';
@@ -39,7 +40,7 @@ export async function listPendingProductApprovals(query = {}) {
         .sort({ requestedAt: -1, createdAt: -1 })
         .skip(skip)
         .limit(limit)
-        .select('sellerId categoryName name price variants image foodType approvalStatus requestedAt createdAt')
+        .select('sellerId categoryName name price mrp variants image foodType approvalStatus requestedAt createdAt')
         .lean();
 
     const sellerIds = Array.from(new Set(productList.map((f) => String(f.sellerId)).filter(Boolean)));
@@ -49,6 +50,7 @@ export async function listPendingProductApprovals(query = {}) {
         : [];
     const sellerMap = new Map(sellers.map((r) => [String(r._id), r.sellerName]));
 
+    const commission = await loadCommission();
     const productRequests = productList.map((f) => ({
         _id: f._id,
         id: f._id,
@@ -63,6 +65,7 @@ export async function listPendingProductApprovals(query = {}) {
         subsectionName: '',
         approvalStatus: f.approvalStatus || 'pending',
         price: getProductDisplayPrice(f),
+        customerPrice: getProductDisplayPrice(forCustomer(f, commission)),
         otherPrice: getProductDisplayOtherPrice(f),
         variants: serializeProductVariants(f.variants, { product: f }),
         ...productChannelFields(f),

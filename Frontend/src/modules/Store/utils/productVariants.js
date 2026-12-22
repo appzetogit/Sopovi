@@ -1,3 +1,5 @@
+import { priceText } from "@store/utils/finalPrice"
+
 const toArray = (value) => (Array.isArray(value) ? value : [])
 
 export const normalizeProductVariants = (value) =>
@@ -14,7 +16,7 @@ export const normalizeProductVariants = (value) =>
         name,
         price,
         otherPrice: Number(entry?.otherPrice) || 0,
-        // What the shopper pays for one (GST and platform fee included), when the server sent it.
+        // What the shopper is shown for one, when the server sent it.
         ...(entry?.finalPrice != null ? { finalPrice: Number(entry.finalPrice) } : {}),
       }
     })
@@ -90,7 +92,7 @@ export const getProductDiscountPercent = (
 
 export const getProductPriceLabel = (item = {}) => {
   const price = getProductDisplayPrice(item)
-  return hasProductVariants(item) ? `Starting from ₹${Math.round(price)}` : `₹${Math.round(price)}`
+  return hasProductVariants(item) ? `Starting from ₹${priceText(price)}` : `₹${priceText(price)}`
 }
 
 /** Unit compare-at price when it is higher than selling price; else 0. */

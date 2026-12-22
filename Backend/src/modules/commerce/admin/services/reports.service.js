@@ -213,12 +213,14 @@ export async function getCommissionReport(query = {}) {
 
     const rows = await Order.aggregate([
         { $match: match },
-        { $lookup: { from: 'order_transactions', localField: '_id', foreignField: 'orderId', as: 't', pipeline: [{ $project: { amounts: 1 } }] } },
+        { $lookup: { from: 'order_transactions', localField: '_id', foreignField: 'orderId', as: 't', pipeline: [{ $project: { amounts: 1, returns: 1 } }] } },
         { $addFields: { t: { $first: '$t' } } },
         {
             $project: {
                 sellerId: 1,
-                gross: { $ifNull: ['$pricing.subtotal', 0] },
+                // What customers were charged for the items, less what came back.
+                gross: { $subtract: [{ $ifNull: ['$pricing.subtotal', 0] }, { $sum: '$t.returns.itemsValue' }] },
+                onTop: { $ne: [{ $ifNull: ['$pricing.sellerSubtotal', null] }, null] },
                 packaging: { $ifNull: ['$pricing.packagingFee', 0] },
                 commission: { $ifNull: ['$t.amounts.sellerCommission', { $ifNull: ['$pricing.sellerCommission', 0] }] },
                 sellerDiscount: { $ifNull: ['$t.amounts.sellerDiscountShare', 0] },
@@ -248,6 +250,8 @@ export async function getCommissionReport(query = {}) {
                 _id: '$sellerId',
                 orders: { $sum: 1 },
                 grossItemValue: { $sum: '$gross' },
+                // The rate is a share of the seller's price; on older orders that is the whole price.
+                commissionBase: { $sum: { $cond: ['$onTop', { $subtract: ['$gross', '$commission'] }, '$gross'] } },
                 commission: { $sum: '$commission' },
                 sellerFundedDiscount: { $sum: '$sellerDiscount' },
                 platformFundedDiscount: { $sum: '$platformDiscount' },
@@ -263,12 +267,13 @@ export async function getCommissionReport(query = {}) {
     const sellers = rows.map((r) => {
         const out = { sellerId: String(r._id), sellerName: r.sellerName };
         for (const f of fields) out[f] = f === 'orders' ? r[f] : round2(r[f]);
-        out.commissionPct = r.grossItemValue ? round2((r.commission / r.grossItemValue) * 100) : 0;
+        out.commissionPct = r.commissionBase ? round2((r.commission / r.commissionBase) * 100) : 0;
         return out;
     });
     const totals = { sellerName: 'Total' };
     for (const f of fields) totals[f] = round2(sellers.reduce((s, r) => s + r[f], 0));
-    totals.commissionPct = totals.grossItemValue ? round2((totals.commission / totals.grossItemValue) * 100) : 0;
+    const base = rows.reduce((s, r) => s + r.commissionBase, 0);
+    totals.commissionPct = base ? round2((totals.commission / base) * 100) : 0;
 
     return { range: { from: q.from, to: q.to }, fulfilmentMode: q.fulfilmentMode, sellers, totals };
 }

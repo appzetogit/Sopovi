@@ -1,8 +1,7 @@
 /**
- * Storefronts show the final price from the first screen: price + GST + the
- * order's platform fee, worked out by the server as `finalPrice`. Use these for
- * showing, sorting and "% off" only. What goes into the cart stays `price` (the
- * seller's), because the cart's bill adds GST and the fee on their own lines.
+ * The price a storefront shows before the cart: the customer's price, worked out
+ * by the server and sent as `finalPrice` (and as `price`, which goes in the
+ * cart). GST and fees are added in the cart's bill.
  */
 const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v))
 
@@ -28,8 +27,8 @@ export const comparePrice = (product, variant = null) => {
   return candidates.map(num).find((n) => n > 0) ?? 0
 }
 
-/** True when the shown price has GST or the platform fee in it. */
-export const includesCharges = (product, variant = null) =>
-  shownPrice(product, variant) > (variant ? num(variant.price) ?? 0 : basePrice(product))
-
-export const CHARGES_NOTE = "Incl. GST & platform fee"
+/** 550 -> "550", 658.9 -> "658.90": paise only when there are some, always two digits. */
+export const priceText = (value) => {
+  const n = Math.round((Number(value) || 0) * 100) / 100
+  return n.toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })
+}

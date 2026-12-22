@@ -1,29 +1,11 @@
 import { OrderTransaction } from '../models/orderTransaction.model.js';
-import { SellerCommission } from '../../admin/models/sellerCommission.model.js';
+import { clearCommissionCaches, getActiveSellerCommissionRules, getCategoryRates } from '../../shared/commission.js';
 import { resolveDiscountSplitByCoupon } from '../../shared/discountSplit.util.js';
 import mongoose from 'mongoose';
-import { Category } from '../../admin/models/category.model.js';
 
-const SELLER_COMMISSION_CACHE_MS = 60 * 1000;
-let sellerCommissionRulesCache = null;
-let sellerCommissionRulesLoadedAt = 0;
+export { clearCommissionCaches };
 
-async function getActiveSellerCommissionRules() {
-  const now = Date.now();
-  if (
-    sellerCommissionRulesCache &&
-    now - sellerCommissionRulesLoadedAt < SELLER_COMMISSION_CACHE_MS
-  ) {
-    return sellerCommissionRulesCache;
-  }
-
-  const list = await SellerCommission.find({
-    status: { $ne: false },
-  }).lean();
-  sellerCommissionRulesCache = list || [];
-  sellerCommissionRulesLoadedAt = now;
-  return sellerCommissionRulesCache;
-}
+const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 export function computeSellerCommissionAmount(baseAmount, rule) {
   const safeBase = Math.max(0, Number(baseAmount) || 0);
@@ -49,7 +31,26 @@ export function computeSellerCommissionAmount(baseAmount, rule) {
   return { commissionAmount, commissionType, commissionValue, baseAmount: safeBase };
 }
 
+/**
+ * An order's commission. Lines that carry their split (commission added on top)
+ * are simply added up. Orders from before that have the seller's own price on
+ * them, and commission is worked out of it at today's rates.
+ */
 export async function getSellerCommissionSnapshot(orderDoc) {
+  const lines = Array.isArray(orderDoc?.items) ? orderDoc.items : [];
+  if (lines.length && lines.every((i) => i?.sellerPrice !== null && i?.sellerPrice !== undefined)) {
+    const total = (key) => round2(lines.reduce((sum, i) => sum + (Number(i[key]) || 0) * (Number(i.quantity) || 0), 0));
+    const sellerSubtotal = total('sellerPrice');
+    const commissionAmount = total('commissionAmount');
+    return {
+      commissionAmount,
+      commissionType: 'on_top',
+      commissionValue: sellerSubtotal ? round2((commissionAmount / sellerSubtotal) * 100) : 0,
+      baseAmount: sellerSubtotal,
+      sellerSubtotal,
+    };
+  }
+
   const baseAmount = Number(orderDoc?.pricing?.subtotal ?? 0) || 0;
   const sellerIdRaw =
     orderDoc?.sellerId?._id ?? orderDoc?.sellerId ?? null;
@@ -101,43 +102,13 @@ export async function getCategoryCommission(orderDoc, baseAmount) {
   };
 }
 
-let categoryRatesCache = null;
-let categoryRatesLoadedAt = 0;
-
-/** categoryId -> effective percent, a child inheriting its parent's rate. */
-async function getCategoryRates() {
-  if (categoryRatesCache && Date.now() - categoryRatesLoadedAt < SELLER_COMMISSION_CACHE_MS) return categoryRatesCache;
-  const cats = await Category.find({}).select('_id parentId commissionPercent').lean();
-  const byId = new Map(cats.map((c) => [String(c._id), c]));
-  const rates = new Map();
-  for (const c of cats) {
-    let cur = c;
-    for (let depth = 0; cur && depth < 10; depth++) {
-      if (cur.commissionPercent !== null && cur.commissionPercent !== undefined) {
-        rates.set(String(c._id), Number(cur.commissionPercent));
-        break;
-      }
-      cur = cur.parentId ? byId.get(String(cur.parentId)) : null;
-    }
-  }
-  categoryRatesCache = rates;
-  categoryRatesLoadedAt = Date.now();
-  return rates;
-}
-
-/** Tests and the admin category editor call this after a rate changes. */
-export function clearCommissionCaches() {
-  categoryRatesCache = null;
-  sellerCommissionRulesCache = null;
-}
-
 /**
  * Creates an initial 'pending' transaction when an order is created.
  */
 export async function createInitialTransaction(order) {
     if (!order) return null;
 
-    const { commissionAmount = 0 } = await getSellerCommissionSnapshot(order).catch(() => ({ commissionAmount: 0 }));
+    const { commissionAmount = 0, sellerSubtotal = null } = await getSellerCommissionSnapshot(order).catch(() => ({ commissionAmount: 0 }));
     
     // Split logic - Ensure all values are finite numbers
     const totalCustomerPaid = Number(order.pricing?.total) || 0;
@@ -215,6 +186,7 @@ export async function createInitialTransaction(order) {
             deliveryFeeGst: deliveryFeeGst,
             platformFee: platformFee,
             sellerCommission: sellerCommission,
+            sellerSubtotal: order.pricing?.sellerSubtotal ?? sellerSubtotal,
             discount: discount,
             couponCode: couponCode ? String(couponCode).toUpperCase() : null,
             total: totalCustomerPaid,
@@ -293,6 +265,53 @@ export async function updateTransactionRider(orderId, riderId) {
         { $set: { deliveryPartnerId: riderId } },
         { new: true }
     );
+}
+
+/**
+ * A refunded return: the seller is no longer owed for the goods that came back,
+ * and the platform gives up its commission on them. Taken off once per return.
+ */
+export async function reverseReturnedShare(order, ret) {
+    const tx = await OrderTransaction.findOne({ orderId: order._id });
+    if (!tx || (tx.returns || []).some((r) => String(r.returnId) === String(ret._id))) return null;
+
+    const subtotal = Number(tx.pricing?.subtotal) || 0;
+    const itemsValue = round2(ret.amounts?.itemsValue);
+    if (!(subtotal > 0) || !(itemsValue > 0)) return null;
+    const share = Math.min(1, itemsValue / subtotal);
+    // What the order was worth before any return.
+    const before = (key) => (Number(tx.amounts?.[key]) || 0) + (tx.returns || []).reduce((s, r) => s + (Number(r[key]) || 0), 0);
+    const left = (key, amount) => Math.max(0, Math.min(round2(amount), Number(tx.amounts?.[key]) || 0));
+
+    const orderLine = (i) => (order.items || []).find((o) => String(o.itemId) === String(i.itemId) && String(o.variantId || '') === String(i.variantId || ''));
+    const lines = (ret.items || []).map((i) => ({ line: orderLine(i), quantity: Number(i.quantity) || 0 }));
+    const split = lines.length > 0 && lines.every(({ line }) => line?.sellerPrice !== null && line?.sellerPrice !== undefined);
+    const commission = split
+        ? lines.reduce((s, { line, quantity }) => s + (Number(line.commissionAmount) || 0) * quantity, 0)
+        : before('sellerCommission') * share;
+    const sellerDiscountShare = left('sellerDiscountShare', before('sellerDiscountShare') * share);
+    const adminDiscountShare = left('adminDiscountShare', before('adminDiscountShare') * share);
+    const sellerCommission = left('sellerCommission', commission);
+    const sellerShare = left('sellerShare', itemsValue - sellerCommission - sellerDiscountShare);
+
+    const row = { returnId: ret._id, itemsValue, sellerShare, sellerCommission, sellerDiscountShare, adminDiscountShare, at: new Date() };
+    const res = await OrderTransaction.updateOne(
+        { _id: tx._id, 'returns.returnId': { $ne: ret._id } },
+        {
+            $inc: {
+                'amounts.sellerShare': -sellerShare,
+                'amounts.sellerCommission': -sellerCommission,
+                'amounts.sellerDiscountShare': -sellerDiscountShare,
+                'amounts.adminDiscountShare': -adminDiscountShare,
+                'amounts.platformNetProfit': round2(adminDiscountShare - sellerCommission),
+            },
+            $push: {
+                returns: row,
+                history: { kind: 'return_refunded', amount: Number(ret.amounts?.refundAmount) || 0, at: new Date(), note: 'Seller payout and commission reduced for returned items', recordedBy: { role: 'SYSTEM' } },
+            },
+        },
+    );
+    return res.modifiedCount ? row : null;
 }
 
 /**

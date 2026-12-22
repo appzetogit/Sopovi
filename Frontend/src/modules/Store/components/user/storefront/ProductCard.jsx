@@ -1,5 +1,4 @@
-import { comparePrice, shownPrice } from "@store/utils/finalPrice"
-import ChargesNote from "@store/components/user/ChargesNote"
+import { comparePrice, shownPrice, priceText } from "@store/utils/finalPrice"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "react-router-dom"
 import { Star } from "lucide-react"
@@ -144,11 +143,10 @@ export default function ProductCard({
 
           <div className="flex flex-wrap items-baseline gap-x-1.5">
             {mrp > price ? (
-              <span className="text-[11px] text-wh-muted line-through">₹{mrp.toLocaleString("en-IN")}</span>
+              <span className="text-[11px] text-wh-muted line-through">₹{priceText(mrp)}</span>
             ) : null}
-            <span className="text-[14px] font-bold text-wh-text">₹{price.toLocaleString("en-IN")}</span>
+            <span className="text-[14px] font-bold text-wh-text">₹{priceText(price)}</span>
           </div>
-          <ChargesNote product={product} className="text-[10px] leading-3 text-wh-muted" />
 
           {off > 0 ? (
             <span className="inline-block w-fit rounded bg-wh-success px-1.5 py-0.5 text-[10px] font-black text-white">

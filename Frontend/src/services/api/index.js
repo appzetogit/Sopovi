@@ -1482,6 +1482,9 @@ export const sellerAPI = {
     apiClient.post("/seller/reverify", {}, { contextModule: "seller" }),
   /** Own account status and which documents to fix. */
   getKyc: () => apiClient.get("/seller/kyc", { contextModule: "seller" }),
+  /** Commission on a category for this store: `{ type, value, … }`; `{ categoryId, price }`. */
+  getCommissionPreview: (params = {}) =>
+    apiClient.get("/seller/commission-preview", { contextModule: "seller", params }),
   /** Finance dashboard for `hub-finance`. */
   getFinance: (params = {}) =>
     apiClient.get("/seller/finance", {

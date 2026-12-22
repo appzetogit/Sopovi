@@ -487,7 +487,7 @@ export default function OrderDetailPage({
 
             <div className="space-y-3">
               <div className="flex justify-between text-xs font-bold text-gray-500 uppercase tracking-wider">
-                <span>Item Total</span>
+                <span>Items (customer price)</span>
                 <span className="text-gray-900">{formatMoney(order.finance.itemTotal)}</span>
               </div>
               {toNumber(order.finance.packagingFee) > 0 && (
@@ -496,9 +496,15 @@ export default function OrderDetailPage({
                   <span className="text-gray-900">{formatMoney(order.finance.packagingFee)}</span>
                 </div>
               )}
+              {toNumber(order.finance.returned) > 0 && (
+                <div className="flex justify-between text-xs font-black text-rose-600 uppercase tracking-wider">
+                  <span>Returned Items</span>
+                  <span>-{formatMoney(order.finance.returned)}</span>
+                </div>
+              )}
               {toNumber(order.finance.commission) > 0 && (
                 <div className="flex justify-between text-xs font-black text-rose-600 uppercase tracking-wider">
-                  <span>Platform Commission</span>
+                  <span>Platform Commission{order.finance.sellerSubtotal != null ? " (added on top)" : ""}</span>
                   <span>-{formatMoney(order.finance.commission)}</span>
                 </div>
               )}

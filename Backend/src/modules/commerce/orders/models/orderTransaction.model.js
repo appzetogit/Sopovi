@@ -31,6 +31,7 @@ const orderTransactionSchema = new mongoose.Schema({
         deliveryFeeGst: { type: Number, default: 0, min: 0 },
         platformFee: { type: Number, default: 0, min: 0 },
         sellerCommission: { type: Number, default: 0, min: 0 },
+        sellerSubtotal: { type: Number, default: null, min: 0 },
         discount: { type: Number, default: 0, min: 0 },
         couponCode: { type: String, default: null, trim: true, uppercase: true },
         total: { type: Number, default: 0, min: 0 },
@@ -71,6 +72,18 @@ const orderTransactionSchema = new mongoose.Schema({
         discountAdminBearPercentage: { type: Number, default: 0, min: 0, max: 100 },
         discountSellerBearPercentage: { type: Number, default: 0, min: 0, max: 100 }
     },
+
+    // Refunded returns, already taken off `amounts`. One row per return.
+    returns: [{
+        _id: false,
+        returnId: { type: mongoose.Schema.Types.ObjectId, required: true },
+        itemsValue: { type: Number, default: 0 },
+        sellerShare: { type: Number, default: 0 },
+        sellerCommission: { type: Number, default: 0 },
+        sellerDiscountShare: { type: Number, default: 0 },
+        adminDiscountShare: { type: Number, default: 0 },
+        at: { type: Date, default: Date.now }
+    }],
 
     // Gateway / Provider Metadata
     gateway: {

@@ -580,7 +580,7 @@ export default function SellerCommission() {
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                   >
                     <option value="percentage">Percentage (%)</option>
-                    <option value="amount">Fixed Amount (\u20B9)</option>
+                    <option value="amount">Fixed Amount per item (₹)</option>
                   </select>
                 </div>
                 <div>
@@ -603,6 +603,10 @@ export default function SellerCommission() {
                 </div>
               </div>
             </div>
+
+            <p className="text-xs text-slate-500">
+              Added on top of the seller's price: at 10%, a ₹500 item sells for ₹550 and the seller gets ₹500. It replaces the category rates for this store, and customer prices change at once.
+            </p>
 
             {/* Notes */}
             <div>

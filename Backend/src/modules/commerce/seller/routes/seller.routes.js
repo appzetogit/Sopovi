@@ -1,3 +1,4 @@
+import { commissionPreview } from '../../shared/commission.js';
 import { getOwnAccountKyc } from '../../../../core/kyc/accountStatus.service.js';
 import { resubmitController } from '../../shared/resubmitApplication.js';
 import { Seller } from '../models/seller.model.js';
@@ -163,6 +164,14 @@ router.patch('/availability', authMiddleware, requireSeller, async (req, res, ne
 
 router.get('/outlet-timings', authMiddleware, requireSeller, getCurrentSellerOutletTimingsController);
 router.put('/outlet-timings', authMiddleware, requireSeller, upsertCurrentSellerOutletTimingsController);
+// What the customer will pay for a price the seller is typing in.
+router.get('/commission-preview', authMiddleware, requireSeller, async (req, res, next) => {
+    try {
+        const { categoryId, price, mrp } = req.query;
+        const data = await commissionPreview({ sellerId: req.user.userId, categoryId, price, mrp });
+        res.status(200).json({ success: true, message: 'Commission fetched', data });
+    } catch (e) { next(e); }
+});
 router.get('/finance', authMiddleware, requireSeller, getSellerFinanceController);
 router.post('/withdraw', authMiddleware, requireSeller, createWithdrawalRequestController);
 router.get('/withdrawals', authMiddleware, requireSeller, listMyWithdrawalsController);

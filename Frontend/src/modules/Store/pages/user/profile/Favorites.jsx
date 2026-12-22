@@ -1,4 +1,5 @@
 ﻿import { Link } from "react-router-dom"
+import { priceText } from "@store/utils/finalPrice"
 import { useState } from "react"
 
 import { Heart, Star, Clock, MapPin, ArrowRight, ArrowLeft, Bookmark } from "lucide-react"
@@ -274,7 +275,7 @@ export default function Favorites() {
                               )}
                             </div>
                             <div className="text-sm font-bold text-wh-brand-ink">
-                              {"\u20B9"}{Math.round(dish.price || 0)}
+                              {"\u20B9"}{priceText(dish.price)}
                             </div>
                           </div>
                           <Button className="w-full bg-gradient-to-r bg-wh-brand hover:opacity-90 text-wh-text text-xs py-1.5 h-8">

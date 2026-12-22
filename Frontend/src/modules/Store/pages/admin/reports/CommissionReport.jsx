@@ -31,7 +31,7 @@ export default function CommissionReport() {
 
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-3">
         <SummaryCard label="Gross item value" value={formatCurrency(t.grossItemValue)} hint={`${formatNumber(t.orders || 0)} orders`} />
-        <SummaryCard label="Commission" value={formatCurrency(t.commission)} tone="text-green-600" hint={`${t.commissionPct ?? 0}% of gross`} />
+        <SummaryCard label="Commission" value={formatCurrency(t.commission)} tone="text-green-600" hint={`${t.commissionPct ?? 0}% of seller price`} />
         <SummaryCard label="Platform-funded discounts" value={formatCurrency(t.platformFundedDiscount)} tone="text-red-600" />
         <SummaryCard label="Coins discount (platform)" value={formatCurrency(t.coinsDiscount)} tone="text-red-600" />
         <SummaryCard label="Net payable to sellers" value={formatCurrency(t.netPayable)} tone="text-blue-600" />
@@ -55,7 +55,7 @@ export default function CommissionReport() {
         ]}
       />
       <p className="text-[11px] text-slate-500 px-1">
-        Non-cancelled orders placed in the range. Commission and discount split come from the order's transaction; coins are platform-borne and do not reduce the seller payout.
+        Non-cancelled orders placed in the range, less refunded returns. Comm. % is on the seller's price. Commission and discount split come from the order's transaction; coins are platform-borne and do not reduce the seller payout.
       </p>
     </ReportPage>
   )

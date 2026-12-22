@@ -18,6 +18,15 @@ const orderItemSchema = new mongoose.Schema(
         /** Compare-at / other-platform unit price snapshot at order time. */
         otherPrice: { type: Number, min: 0, default: 0 },
         quantity: { type: Number, required: true, min: 1 },
+        /**
+         * The split of `price` for one unit, fixed when the order is placed:
+         * price = sellerPrice + commissionAmount. null on orders from before
+         * commission was added on top, whose `price` is the seller's own.
+         * commissionPercent is also null for a fixed sum per unit.
+         */
+        sellerPrice: { type: Number, min: 0, default: null },
+        commissionPercent: { type: Number, min: 0, default: null },
+        commissionAmount: { type: Number, min: 0, default: null },
         /** Veg / non-veg mark, or null for products that carry none. */
         isVeg: { type: Boolean, default: null },
         /**
@@ -77,6 +86,8 @@ const pricingSchema = new mongoose.Schema(
         quickDeliveryFee: { type: Number, default: 0, min: 0 },
         deliveryMode: { type: String, enum: ['basic', 'quick'], default: 'basic' },
         sellerCommission: { type: Number, default: 0, min: 0 },
+        /** What the seller listed the items for (subtotal less commission); null on older orders. */
+        sellerSubtotal: { type: Number, default: null, min: 0 },
         discount: { type: Number, default: 0, min: 0 },
         couponCode: { type: String, default: null, trim: true, uppercase: true },
         total: { type: Number, required: true, min: 0 },

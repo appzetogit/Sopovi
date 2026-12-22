@@ -651,7 +651,12 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order }) {
                   <span className="font-medium text-slate-900">{formatDialogMoney(transaction.amounts.sellerShare)}</span>
                 </div>
                 <div className="flex justify-between text-sm">
-                  <span className="text-slate-600">Seller Commission</span>
+                  <span className="text-slate-600">
+                    Commission
+                    {Number(transaction.sellerSubtotal) > 0 && !transaction.returns?.length
+                      ? ` (${Number(((transaction.amounts.sellerCommission / transaction.sellerSubtotal) * 100).toFixed(2))}% on top of seller price)`
+                      : ""}
+                  </span>
                   <span className="font-medium text-slate-900">{formatDialogMoney(transaction.amounts.sellerCommission)}</span>
                 </div>
                 <div className="flex justify-between text-sm">
@@ -663,6 +668,11 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order }) {
                     <span className="text-slate-600">Tax (GST)</span>
                     <span className="font-medium text-slate-900">{formatDialogMoney(transaction.amounts.taxAmount)}</span>
                   </div>
+                )}
+                {transaction.returns?.length > 0 && (
+                  <p className="text-xs text-slate-500">
+                    Seller payout and commission are after {transaction.returns.length === 1 ? "a return" : `${transaction.returns.length} returns`} worth {formatDialogMoney(transaction.returns.reduce((s, r) => s + (Number(r.itemsValue) || 0), 0))}.
+                  </p>
                 )}
                 {Number(transaction.amounts.adminDiscountShare) > 0 && (
                   <div className="flex justify-between text-sm">

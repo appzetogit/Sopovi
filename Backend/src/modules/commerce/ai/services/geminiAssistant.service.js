@@ -1,4 +1,4 @@
-import { finalPriceOf, loadPriceCharges } from '../../shared/finalPrice.js';
+import { forCustomer, loadPriceCharges } from '../../shared/finalPrice.js';
 import mongoose from 'mongoose';
 import { Product } from '../../admin/models/product.model.js';
 import { Category } from '../../admin/models/category.model.js';
@@ -93,12 +93,15 @@ async function toolSearchProducts(terms, { maxPrice = null, sort = null } = {}) 
 
     const charges = await loadPriceCharges();
     const run = (filter) => Product.find(filter)
-        .select('_id name brand price otherPrice mrp image images categoryName sellerId isAvailable availableIn variants gstRate')
+        .select('_id name brand price otherPrice mrp image images categoryId categoryName sellerId isAvailable availableIn variants gstRate')
         .sort(sort || { createdAt: -1 })
         .limit(maxPrice ? 40 : 6)
         .lean()
-        // "Under ₹500" means what the customer pays, GST and fee included.
-        .then((list) => (maxPrice ? list.filter((p) => finalPriceOf(p.price, p.gstRate, charges) <= Number(maxPrice)) : list).slice(0, 6));
+        // "Under ₹500" means the price the customer is shown.
+        .then((docs) => {
+            const list = docs.map((p) => forCustomer(p, charges));
+            return (maxPrice ? list.filter((p) => p.price <= Number(maxPrice)) : list).slice(0, 6);
+        });
 
     let items = await run(clauses.length ? { ...base, $and: clauses.map((c) => ({ $or: c.or })) } : base);
     if (!items.length && clauses.length) {
@@ -112,7 +115,7 @@ async function toolSearchProducts(terms, { maxPrice = null, sort = null } = {}) 
             name: p.name,
             brand: p.brand || '',
             price: p.price,
-            finalPrice: finalPriceOf(p.price, p.gstRate, charges),
+            finalPrice: p.price,
             mrp: p.mrp || p.otherPrice || p.price,
             discount: percentOff(p.price, p.mrp || p.otherPrice),
             image: primaryImage,

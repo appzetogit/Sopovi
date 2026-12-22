@@ -1,53 +1,55 @@
-# Flutter integration: final price and % OFF (customer app)
+# Flutter integration: customer price and % OFF (customer app)
 
-Today a product card shows ₹599 and the cart then asks for ₹839, because GST and
-the platform fee are added at the end. From now on **every screen before the cart
-shows ₹839**. The cart keeps its breakdown exactly as it is.
+**Changed on 22 Dec 2026.** The platform's commission is now added **on top of** the
+seller's price, and GST and fees are shown only in the cart. A seller who lists ₹500 at
+10% commission is paid ₹500; the customer sees **₹550** everywhere before the cart.
 
-| Screen | Before | After |
-| --- | --- | --- |
-| Home, category, search, store, product page, wishlist | ₹599 | **₹839**, with "Incl. GST & platform fee" under it |
-| Cart, bill details | 599 + 120 + 120 = ₹839 | **No change** |
+| Screen | Shows |
+| --- | --- |
+| Home, category, search, store, product page, wishlist | **₹550** |
+| Cart, bill details | 550 + GST 110 + platform fee 120 = ₹780, plus delivery |
 
-The struck price and the "% OFF" badge change with it, because they must be worked out
-from the price the customer now sees.
+The server works this out. The app shows and sends what it gets.
+
+**If you built the earlier version of this file:** `finalPrice` no longer contains GST and
+the platform fee. It is now equal to `price`, so your screens show the new price without a
+code change. Remove the "Incl. GST & platform fee" line.
 
 This touches only the **customer app**. The seller and delivery apps do not change.
 
 Read [API_CONVENTIONS.md](API_CONVENTIONS.md) for the base URL, response envelope
 and tokens. Every path below is under `/api/v1`.
 
-| Environment | API base | `finalPrice` | Deals filter counts `otherPrice` (section 5) |
-| --- | --- | --- | --- |
-| Staging (build and test here) | `https://staging.sopovi.com/api/v1` | Yes | Yes |
-| Live | `https://sopovi.com/api/v1` | Yes, since 21 Dec 2026 | Yes, since 21 Dec 2026 |
+| Environment | API base |
+| --- | --- |
+| Staging | `https://staging.sopovi.com/api/v1` (may still run the older rule) |
+| Live | `https://sopovi.com/api/v1` (new rule once the owner releases it) |
 
 **The short version**
 
-1. Show `finalPrice` instead of `price` on every product card and page.
-2. Put `price` in the cart, never `finalPrice`.
-3. Cross out `mrp`, or `otherPrice` when there is no `mrp`, and work out "% OFF" from
-   `finalPrice`.
-4. Send `finalPrices=1` on product search.
+1. Show `finalPrice` (or `price`: they are equal) on every product card and page.
+2. Put `price` in the cart.
+3. Cross out `mrp`, or `otherPrice` when there is no `mrp`, and work out "% OFF" from the
+   price you show.
+4. Never add commission, GST or fees in the app.
 
 ---
 
-## 1. The new field
+## 1. The price fields
 
-Customer product responses now carry **`finalPrice`** (a number, in rupees) on the
-product **and** on every entry of `variants` and `variations`. No field was removed
-or renamed, so the app that is live today keeps working.
+Every customer product response has `price` and `finalPrice` (rupees) on the product **and**
+on every entry of `variants` and `variations`.
 
 ```
-finalPrice = price + GST + platform fee       (one unit, ordered on its own)
-     839   =  599  + 120 +     120
+price = finalPrice = seller's price + commission       (one unit, before GST and fees)
+              550  =      500       +    50
 ```
 
 | Field | Meaning | Use it for |
 | --- | --- | --- |
-| `price` | The seller's price, without GST or fees | The cart and orders |
+| `price` | What the customer pays for one, before GST and fees | Screens, cart and orders |
 | `displayPrice` | The cheapest variant's `price` (search, product page and recommendations only) | Nothing new; `finalPrice` replaces it on screen |
-| **`finalPrice`** | What the customer pays for one | **Everything the customer sees before the cart** |
+| **`finalPrice`** | The same as `price`. Kept for apps that already read it | Everything the customer sees before the cart |
 | `mrp` | Printed price, may be `null` | The struck price and "% OFF" |
 | `otherPrice` | Compare-at price, `0` when there is none. **Most products have this and no `mrp`** | The struck price and "% OFF" when there is no `mrp` |
 | `gstRate` | The product's own GST %, `null` means the default rate (only in some responses) | Do not calculate with it |
@@ -56,11 +58,12 @@ Things to know:
 
 - On a product with variants, the product's own `finalPrice` is for its **cheapest**
   option.
-- It can have paise (for example `644.5`). Format it, do not cut it off.
+- It can have paise (for example `658.9`). Show it as ₹658.90, do not round it.
 - It can be `null` or missing: an older server, or a product with no valid price.
   Fall back to `price`.
-- It does **not** include a delivery charge (that depends on the address) or the
-  quick delivery extra (the customer chooses it in the cart).
+- It does **not** include GST, the platform fee, delivery or the quick delivery extra.
+  Those are lines in the cart's bill.
+- The commission and the seller's own price are **never** sent to the customer app.
 
 ---
 
@@ -78,22 +81,22 @@ All of these are inside the usual `{ success, message, data }` envelope.
 | Wishlist | `GET /user/favorites` | `data.products[]` |
 | Saved for later | `GET /user/saved-for-later` | `data.items[]` |
 
-A real product from staging, shortened:
+An example (seller's price 1500, commission 10%):
 
 ```json
 {
   "_id": "6b17d744dc8a5a770116b880",
   "name": "Cotton Kurta",
-  "price": 1500,
-  "displayPrice": 1500,
-  "finalPrice": 1920,
+  "price": 1650,
+  "displayPrice": 1650,
+  "finalPrice": 1650,
   "mrp": null,
   "variants": [
     {
       "_id": "6b17d744dc8a5a770116b881",
       "name": "M",
-      "price": 1500,
-      "finalPrice": 1920,
+      "price": 1650,
+      "finalPrice": 1650,
       "mrp": 1875,
       "isActive": true,
       "inStock": true
@@ -102,8 +105,7 @@ A real product from staging, shortened:
 }
 ```
 
-Note that here `mrp` is only on the variant, and it is **below** `finalPrice`. Section 5
-says what to show then.
+Note that here `mrp` is only on the variant.
 
 Two responses have a slightly different shape:
 
@@ -129,8 +131,8 @@ double? toPrice(dynamic v) {
 class ProductVariant {
   final String id;
   final String name;
-  final double price; // seller's price: goes in the cart
-  final double? finalPrice; // what the customer sees
+  final double price; // what the customer sees; goes in the cart
+  final double? finalPrice; // the same number
   final double? mrp;
   final double? otherPrice;
   final bool isActive;
@@ -203,10 +205,8 @@ class PriceView {
   final double? struck; // the crossed-out price, or null to hide it
   final int percentOff; // 0 hides the badge
   final bool struckIsMrp; // false: it is the "other platform price"
-  final bool includesCharges; // show "Incl. GST & platform fee"
 
-  const PriceView(this.shown, this.struck, this.percentOff, this.struckIsMrp,
-      this.includesCharges);
+  const PriceView(this.shown, this.struck, this.percentOff, this.struckIsMrp);
 
   /// "You save ₹X" on the product page.
   double get saving => struck == null ? 0 : struck! - shown;
@@ -243,7 +243,6 @@ class PriceView {
       hasOffer ? compare : null,
       hasOffer ? ((compare - shown) / compare * 100).round() : 0,
       isMrp,
-      shown > base,
     );
   }
 }
@@ -302,9 +301,6 @@ class PriceBlock extends StatelessWidget {
                       decoration: TextDecoration.lineThrough)),
           ],
         ),
-        if (p.includesCharges)
-          const Text('Incl. GST & platform fee',
-              style: TextStyle(fontSize: 10, color: Colors.grey)),
       ],
     );
   }
@@ -342,7 +338,7 @@ struck price  =  the price chosen above, only if it is higher than finalPrice
 You save      =  struck − finalPrice
 ```
 
-- Always use `finalPrice`, not `price`. The badge must match the price beside it.
+- The badge must match the price beside it.
 - If the struck price is **not higher** than `finalPrice`, hide **both** the struck price
   and the badge. Never show 0% or a minus.
 - If the result rounds to 0, keep the struck price and hide the badge.
@@ -391,19 +387,15 @@ final label = view.struckIsMrp ? 'M.R.P.' : 'Other platforms';
 
 Cards have no label: just the crossed-out number.
 
-### Examples (real products unless marked)
+### Examples (commission 10%)
 
-| Product | `price` | `finalPrice` | `mrp` | `otherPrice` | Card shows |
-| --- | --- | --- | --- | --- | --- |
-| FitPulse Smartwatch | 3499 | 4319 | null | 11999 | **₹4,319** ~~₹11,999~~ **64% OFF** |
-| Sopovi X12 5G | 14999 | 18119 | null | 24999 | **₹18,119** ~~₹24,999~~ **28% OFF** |
-| tshirt | 599 | 839 | 999 | 0 | **₹839** ~~₹999~~ **16% OFF** |
-| shirt | 499 | 719 | 799 | 0 | **₹719** ~~₹799~~ **10% OFF** |
-| Cotton Kurta (staging) | 1500 | 1920 | 1875 | 0 | **₹1,920** only: 1875 is not higher |
-| Example, no compare price | 500 | 720 | null | 0 | **₹720** only |
-
-The percentages are lower than before. The watch said 71% OFF against ₹3,499 and now says
-64% against ₹4,319. That is correct: it is the real saving.
+| Seller's price | `price` = `finalPrice` | `mrp` | `otherPrice` | Card shows |
+| --- | --- | --- | --- | --- |
+| 3499 | 3848.9 | null | 11999 | **₹3,848.90** ~~₹11,999~~ **68% OFF** |
+| 14999 | 16498.9 | null | 24999 | **₹16,498.90** ~~₹24,999~~ **34% OFF** |
+| 599 | 658.9 | 999 | 0 | **₹658.90** ~~₹999~~ **34% OFF** |
+| 500 | 550 | null | 0 | **₹550** only |
+| 500 | 520 | 520 | 0 | **₹520** only: a price never goes above the MRP |
 
 ### "Deals" sections
 
@@ -424,9 +416,8 @@ products.sort((a, b) =>
 
 ### In the cart
 
-Keep the cart line as it is today: it compares the seller's `price` with the struck price.
-So jeans can say 92% OFF on the card and 94% in the cart. That is expected, because GST
-and the fee are separate lines there. Send the struck price as the line's `otherPrice`.
+The cart line shows the same price, struck price and badge as the card. Send the struck
+price as the line's `otherPrice`.
 
 ---
 
@@ -434,7 +425,7 @@ and the fee are separate lines there. Send the struck price as the line's `other
 
 - [ ] **Home**: every rail and grid, including Top Deals. If the app sorts deals by
       discount itself, sort by `PriceView.percentOff`.
-- [ ] **Category and search results**: also send `finalPrices=1` (section 7).
+- [ ] **Category and search results** (section 7).
 - [ ] **Search suggestions**, if they show a price.
 - [ ] **Product page**: the main price, the struck price, "% OFF" and "You save".
       When the customer picks a size, pass that variant to `PriceView.of`.
@@ -451,41 +442,30 @@ and the fee are separate lines there. Send the struck price as the line's `other
 
 ## 7. Search, filters and sorting
 
-Add **`finalPrices=1`** to every call to `GET /catalog/search/products`.
-
-```
-GET /catalog/search/products?q=jeans&fulfilmentMode=standard&minPrice=500&maxPrice=900&sort=price_asc&facets=true&finalPrices=1
-```
-
-With it, these all work on the final price:
-
-| Parameter or field | Without `finalPrices=1` | With it |
-| --- | --- | --- |
-| `minPrice`, `maxPrice` | the seller's price | the final price |
-| `sort=price_asc`, `price_desc` | the seller's price | the final price |
-| `minDiscount` (section 5) | % off the seller's price | % off the final price |
-| `facets.priceRange` (for the slider) | the seller's price | the final price |
-
-Without it, a customer who filters "under ₹700" would see a card that says ₹839.
+`minPrice`, `maxPrice`, `sort=price_asc|price_desc`, `minDiscount` and `facets.priceRange`
+on `GET /catalog/search/products` all work on the price the customer sees. `finalPrices=1`
+is no longer needed and changes nothing.
 
 If the app also sorts or filters a list on the device, use `PriceView.of(p).shown`.
 
 ---
 
-## 8. The cart: the one thing that can go wrong
+## 8. The cart
 
-**Add `price` to the cart, never `finalPrice`.** The server adds GST and the fee to
-whatever the seller charges, so a cart holding ₹839 would show wrong lines until the
-server corrects it.
+Send `price`. The server ignores a price the app makes up: it prices every order itself.
+
+**Refresh old carts.** A cart saved on the phone keeps the price of the day it was filled.
+When the cart opens, use `GET /user/cart?mode=shop|quick` (signed in), or load each product
+again, and replace the line prices. Otherwise the line says ₹500 and the bill says ₹550.
 
 ```dart
 Map<String, dynamic> cartLine(Product p, ProductVariant? v, int quantity) => {
       'itemId': p.id,
       'name': p.name,
-      'price': v?.price ?? p.price, // not finalPrice
+      'price': v?.price ?? p.price,
       if (v != null) 'variantId': v.id,
       if (v != null) 'variantName': v.name,
-      if (v != null) 'variantPrice': v.price, // not finalPrice
+      if (v != null) 'variantPrice': v.price,
       'otherPrice': PriceView.of(p, v).struck ?? 0,
       'quantity': quantity,
     };
@@ -493,10 +473,10 @@ Map<String, dynamic> cartLine(Product p, ProductVariant? v, int quantity) => {
 
 The bill still comes from the server, as today:
 
-`POST /orders/calculate` for one pair of jeans returns
+`POST /orders/calculate` for one ₹550 item returns
 
 ```json
-{ "pricing": { "subtotal": 599, "platformFee": 120, "tax": 120, "deliveryFee": 0, "discount": 0, "total": 839 } }
+{ "pricing": { "subtotal": 550, "platformFee": 120, "tax": 110, "deliveryFee": 0, "discount": 0, "total": 780 } }
 ```
 
 | Bill line | Field |
@@ -512,18 +492,7 @@ The bill still comes from the server, as today:
 For quick delivery the server adds the quick delivery extra **into** `platformFee`, so
 subtract it as above or it is shown twice.
 
-### When the cart total is not the sum of the cards
-
-The cards show the price of one product bought alone. **Never add up `finalPrice` to
-get a total.** Always show `pricing.total`.
-
-| Cart | Cards add up to | Real total | Why |
-| --- | --- | --- | --- |
-| 1 jeans | 839 | **839** | |
-| 2 jeans | 1,678 | **1,558** | The platform fee is charged once per order |
-| 2 products, 2 stores | same | same | Each store is its own order, with its own fee |
-| 1 jeans, quick delivery | 839 | **859** | The quick delivery extra (₹20 here) |
-| 1 jeans, coupon | 839 | less | The coupon also lowers the GST |
+Always show `pricing.total`; never work out a total in the app.
 
 For a cart with several stores use `POST /orders/checkout/calculate`; its total is
 `grandTotal`, and its `platformFee` is the sum over the stores.
@@ -532,44 +501,31 @@ For a cart with several stores use `POST /orders/checkout/calculate`; its total 
 
 ## 9. Do not
 
-- **Do not work out the final price in the app.** GST differs by product, and the
-  owner can change the fee and the GST rate in the admin panel at any time.
-- **Do not hard-code 120 or 20%** anywhere.
+- **Do not work out commission, GST or fees in the app.** The owner can change all of them
+  at any time, and a new commission rate changes prices at once.
+- **Do not hard-code** 10%, 20% or 120 anywhere.
 - **Do not keep product lists on the device for long.** The server's lists can be up
   to 10 minutes old already. Refresh on pull-down and when the app opens.
-- **Do not write "Inclusive of all taxes".** Use "Incl. GST & platform fee".
+- **Do not write "Inclusive of all taxes"** beside a price before the cart: GST is added there.
 
 ---
 
 ## 10. Test before you release
 
-Staging uses the same charges as live today: platform fee ₹120, GST 20%.
-Expected cards there: Linen Shirt **₹1,560**, Cotton Kurta **₹1,920**, Silk Saree **₹3,000**.
-
-**Staging has no product on offer**, so its cards show no struck price or badge, and its deals
-list is empty. Check those against live (reading products is safe there), with the examples
-in section 5.
-
 - [ ] Every screen in section 6 shows the same price for the same product.
-- [ ] Add one product, open the cart: **To pay equals the price on the card.**
-- [ ] The cart line shows the seller's price, with GST and the fee as separate lines.
-- [ ] Two of the same product: To pay is **less** than twice the card.
+- [ ] Add one product, open the cart: the **item total equals the price on the card**, with GST
+      and the platform fee as separate lines.
 - [ ] Changing the size changes the price, the struck price and "% OFF".
-- [ ] A product whose MRP is below the final price shows no struck price and no badge.
+- [ ] A price with paise shows two digits: ₹658.90, not ₹658.9 or ₹659.
+- [ ] A product whose struck price is not higher shows no struck price and no badge.
 - [ ] A product with only `otherPrice` (no `mrp`) still shows its struck price and badge,
       and its product page does not call that price M.R.P.
-- [ ] The badge, the struck price and the price agree: `(struck − shown) ÷ struck`.
-- [ ] Every product in the deals section has a badge of 10% or more.
-- [ ] The price filter only returns cards inside the chosen range.
-- [ ] Low to high and high to low are in the order of the prices shown.
-- [ ] A response without `finalPrice` (test with a mock): the app falls back to `price`,
-      shows no "Incl." line, and nothing crashes.
+- [ ] The price filter only returns cards inside the chosen range; sorting follows the cards.
+- [ ] A cart filled before a price change shows the new price when it is opened.
+- [ ] "Incl. GST & platform fee" is gone.
 
 ## 11. Release order
 
-1. The backend is live with `finalPrice` (21 Dec 2026). The old app is not affected.
-2. Check that this returns a number:
-   `GET https://sopovi.com/api/v1/catalog/search/products?limit=1&finalPrices=1` → `data.products[0].finalPrice`
-3. Check that live counts `otherPrice` in deals. This should be about 35, not 2:
-   `GET https://sopovi.com/api/v1/catalog/search/products?fulfilmentMode=standard&minDiscount=10&finalPrices=1` → `data.total`
-4. Release the app update.
+1. The owner releases the server. Apps already in use show the new price by themselves.
+2. Release the app update that removes the "Incl. GST & platform fee" line and refreshes
+   old carts.

@@ -291,6 +291,7 @@ GET /api/v1/seller/app-banners
 GET /api/v1/seller/banners
 GET /api/v1/seller/bulk-upload/template
 GET /api/v1/seller/categories
+GET /api/v1/seller/commission-preview
 GET /api/v1/seller/complaints
 GET /api/v1/seller/current
 GET /api/v1/seller/finance

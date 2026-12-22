@@ -3,6 +3,7 @@
  * gallery | details | buy box, then rails, specifications and ratings.
  * Presentation only: all state and handlers come from ProductDetail.
  */
+import { priceText } from "@store/utils/finalPrice"
 import { Link } from "react-router-dom"
 import { ChevronRight, Coins, MapPin, RotateCcw, Star, Store, Tag } from "lucide-react"
 import RecommendationRail from "@store/components/user/RecommendationRail"
@@ -50,7 +51,6 @@ export default function ProductDetailDesktop({
   quantity,
   setQuantity,
   displayPrice,
-  priceNote = "",
   displayMrp,
   isMrp = true,
   discountPercent,
@@ -180,14 +180,13 @@ export default function ProductDetailDesktop({
               <PriceTag price={displayPrice} size="lg" />
             </div>
             {displayMrp > displayPrice && (
-              <p className="mt-1 text-[12px] text-wh-muted">{isMrp ? "M.R.P." : "Other platforms"}: <s>₹{Number(displayMrp).toLocaleString("en-IN")}</s></p>
+              <p className="mt-1 text-[12px] text-wh-muted">{isMrp ? "M.R.P." : "Other platforms"}: <s>₹{priceText(displayMrp)}</s></p>
             )}
-            {priceNote ? <p className="text-[12px] text-wh-muted">{priceNote}</p> : null}
 
             <div className="mt-3 flex flex-wrap gap-2">
               {discountPercent > 0 && (
                 <span className="inline-flex items-center gap-1 rounded-[8px] border border-wh-border px-2.5 py-1.5 text-[12px]">
-                  <Tag className="h-3.5 w-3.5 text-wh-deal" aria-hidden="true" /> Save ₹{Number(displayMrp - displayPrice).toLocaleString("en-IN")}{isMrp ? " on M.R.P." : ""}
+                  <Tag className="h-3.5 w-3.5 text-wh-deal" aria-hidden="true" /> Save ₹{priceText(displayMrp - displayPrice)}{isMrp ? " on M.R.P." : ""}
                 </span>
               )}
               <span className="inline-flex items-center gap-1 rounded-[8px] border border-wh-border px-2.5 py-1.5 text-[12px]">

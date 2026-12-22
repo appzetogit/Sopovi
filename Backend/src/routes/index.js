@@ -6,6 +6,7 @@ import landingRoutes from '../modules/commerce/landing/routes/landing.routes.js'
 import uploadRoutes from '../modules/uploads/routes/upload.routes.js';
 import adminRoutes from '../modules/commerce/admin/routes/admin.routes.js';
 import userRoutes from '../modules/commerce/user/routes/user.routes.js';
+import { hideCommission } from '../modules/commerce/shared/commission.js';
 import orderUserRoutes from '../modules/commerce/orders/routes/order.routes.user.js';
 import paymentRoutes from '../core/payments/payment.routes.js';
 import fcmRoutes from '../core/notifications/fcm.routes.js';
@@ -63,8 +64,8 @@ router.get('/v1/settings/fees', adminController.getFeeSettings);
 router.get('/v1/settings/cashback', getCashbackSettingsPublicController);
 
 // Customers.
-router.use('/v1/user', authMiddleware, requireRoles('USER'), userRoutes);
-router.use('/v1/orders', authMiddleware, requireRoles('USER'), orderUserRoutes);
+router.use('/v1/user', authMiddleware, requireRoles('USER'), hideCommission, userRoutes);
+router.use('/v1/orders', authMiddleware, requireRoles('USER'), hideCommission, orderUserRoutes);
 
 // Resellers: their panel (customer login) and the public share-link click.
 router.use('/v1/reseller', resellerUserRoutes);
@@ -97,7 +98,7 @@ router.post('/v1/delivery/webhooks/shadowfax-express', async (req, res, next) =>
 
 // Sellers and riders; each router guards its own routes.
 router.use('/v1/seller', sellerRoutes);
-router.use('/v1/delivery', deliveryRoutes);
+router.use('/v1/delivery', hideCommission, deliveryRoutes);
 
 // A campaign push was tapped. Unauthenticated (the push carries a signed open
 // token), so it is registered before the signed-in notifications router.

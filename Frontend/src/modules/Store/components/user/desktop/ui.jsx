@@ -2,8 +2,7 @@
  * Shared desktop storefront pieces (DESKTOP_THEME.md). Desktop-only: use them
  * inside lg+ layouts so mobile stays unchanged.
  */
-import { comparePrice, shownPrice } from "@store/utils/finalPrice"
-import ChargesNote from "@store/components/user/ChargesNote"
+import { comparePrice, shownPrice, priceText } from "@store/utils/finalPrice"
 import { Link } from 'react-router-dom'
 import { useStoreMode } from '@store/context/StoreModeContext'
 import { formatDeliveryWindow, useQuickEta, useShopDeliveryEstimate } from './useDeliveryEstimates'
@@ -15,7 +14,7 @@ const num = (v) => {
   return Number.isFinite(n) ? n : null
 }
 
-const fmt = (n) => n.toLocaleString('en-IN', { maximumFractionDigits: 2 })
+const fmt = priceText
 
 /** Percent off from price and MRP, or null when there's no discount. */
 /**
@@ -171,7 +170,6 @@ export function ProductTile({ product, onAddToCart, href, mode, etaMinutes, deli
           </span>
         ) : null}
         <PriceTag price={price} mrp={mrp} />
-        <ChargesNote product={product} className="text-[11px] leading-3 text-wh-muted" />
         {mode ? <DeliveryPromise mode={mode} etaMinutes={etaMinutes} date={deliveryDate} /> : null}
         {!compact && onAddToCart ? (
           <div className="mt-auto pt-2">

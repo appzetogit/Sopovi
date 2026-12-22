@@ -3,7 +3,7 @@
  * are kept on the server; "Move to cart" is re-checked there for the channel
  * (listed, store approved, in stock) before the line is added back.
  */
-import { shownPrice } from "@store/utils/finalPrice"
+import { shownPrice, priceText } from "@store/utils/finalPrice"
 import { useCallback, useEffect, useState } from "react"
 import { Link } from "react-router-dom"
 import { Loader2, ShoppingBag } from "lucide-react"
@@ -151,7 +151,7 @@ export default function SavedForLater({ variant = "mobile", className = "" }) {
                 <p className={desktop ? "text-[16px] leading-6" : "text-sm font-medium text-gray-800 dark:text-gray-200"}>{row.name}</p>
                 {row.variantName ? <p className="text-xs text-gray-500 dark:text-gray-400">{row.variantName}</p> : null}
                 <p className={`mt-0.5 ${desktop ? "text-[16px] font-bold" : "text-sm font-semibold text-gray-900 dark:text-white"}`}>
-                  {RUPEE}{shownPrice(row).toLocaleString("en-IN")}
+                  {RUPEE}{priceText(shownPrice(row))}
                   <span className="ml-2 text-xs font-normal text-gray-500 dark:text-gray-400">Qty {row.qty}</span>
                 </p>
                 {row.available ? (

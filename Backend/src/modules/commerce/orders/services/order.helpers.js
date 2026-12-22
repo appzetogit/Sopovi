@@ -420,7 +420,8 @@ export function buildDeliverySocketPayload(orderDoc, sellerDoc = null) {
     orderId: order?.order_id || order?._id?.toString?.(),
     status: orderDoc?.orderStatus || order?.orderStatus,
     items: order?.items || [],
-    pricing: order?.pricing,
+    // Riders get what to collect, not how the store and the platform split it.
+    pricing: order?.pricing ? { ...(order.pricing.toObject?.() ?? order.pricing), sellerCommission: undefined, sellerSubtotal: undefined } : undefined,
     total: order?.pricing?.total,
     payment: order?.payment,
     paymentMethod: order?.payment?.method,

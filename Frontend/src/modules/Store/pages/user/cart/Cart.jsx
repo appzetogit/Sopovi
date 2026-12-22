@@ -1,3 +1,4 @@
+import { priceText } from "@store/utils/finalPrice"
 import { useState, useEffect, useRef, useMemo, useCallback, Fragment } from "react"
 import { createPortal } from "react-dom"
 import { Link, useNavigate } from "react-router-dom"
@@ -2776,13 +2777,13 @@ export default function Cart() {
                               <div className="flex min-w-0 items-center gap-x-2 gap-y-0.5 flex-wrap">
                                 <span className="text-sm sm:text-base font-bold text-gray-900 dark:text-white tabular-nums">
                                   {RUPEE_SYMBOL}
-                                  {Math.round(Number(item.price || 0))}
+                                  {priceText(item.price)}
                                 </span>
                                 {Number(item.otherPrice || item.mrp) > Number(item.price) && (
                                   <>
                                     <span className="text-xs text-gray-400 line-through tabular-nums">
                                       {RUPEE_SYMBOL}
-                                      {Math.round(Number(item.otherPrice || item.mrp))}
+                                      {priceText(item.otherPrice || item.mrp)}
                                     </span>
                                     <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.2 rounded">
                                       {Math.round(

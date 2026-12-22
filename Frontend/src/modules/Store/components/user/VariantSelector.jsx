@@ -1,4 +1,4 @@
-import { shownPrice } from "@store/utils/finalPrice"
+import { shownPrice, priceText } from "@store/utils/finalPrice"
 import { motion } from "framer-motion"
 import { Check, Sparkles, ShoppingBag } from "lucide-react"
 import { getProductDiscountPercent } from "@store/utils/productVariants"
@@ -85,7 +85,7 @@ export default function VariantSelector({
                     </span>
                     {priceDiff > 0 && (
                       <span className="text-[11px] font-medium text-gray-400 dark:text-gray-500">
-                        +{RUPEE_SYMBOL}{Math.round(priceDiff)} vs base
+                        +{RUPEE_SYMBOL}{priceText(priceDiff)} vs base
                       </span>
                     )}
                     {priceDiff === 0 && variants.length > 1 && (
@@ -100,13 +100,13 @@ export default function VariantSelector({
                   {Number(variant.otherPrice) > 0 && Number(variant.otherPrice) > variantPrice ? (
                     <div className="flex flex-col items-end gap-1">
                       <span className="text-xs text-gray-400 line-through tabular-nums">
-                        {RUPEE_SYMBOL}{Math.round(Number(variant.otherPrice))}
+                        {RUPEE_SYMBOL}{priceText(variant.otherPrice)}
                       </span>
                       <div className="flex items-center gap-1">
                         <span
                           className={`inline-flex items-center rounded-full border border-wh-brand bg-wh-brand/10 px-2 py-0.5 text-sm font-bold text-wh-brand-ink tabular-nums leading-none`}
                         >
-                          {RUPEE_SYMBOL}{Math.round(variantPrice)}
+                          {RUPEE_SYMBOL}{priceText(variantPrice)}
                         </span>
                         {getProductDiscountPercent(null, variantPrice, variant.otherPrice) > 0 ? (
                           <span className="inline-flex items-center rounded-full bg-wh-brand px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-wh-text tabular-nums">
@@ -117,7 +117,7 @@ export default function VariantSelector({
                     </div>
                   ) : (
                     <p className={`text-lg font-bold tabular-nums leading-none ${accent.price}`}>
-                      {RUPEE_SYMBOL}{Math.round(variantPrice)}
+                      {RUPEE_SYMBOL}{priceText(variantPrice)}
                     </p>
                   )}
                   <p className="text-[10px] font-medium text-gray-400 dark:text-gray-500 mt-1 uppercase tracking-wide">

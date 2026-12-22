@@ -27,6 +27,7 @@ access token (`Authorization: Bearer <token>`), except `/seller/register`.
 13. [Editing store details](#13-editing-store-details)
 14. [Dart code](#14-dart-code)
 15. [Test checklist](#15-test-checklist)
+16. [Commission on top of the price](#16-commission-on-top-of-the-price)
 
 ---
 
@@ -43,6 +44,7 @@ access token (`Authorization: Bearer <token>`), except `/seller/register`.
 | Should | Search hint, stock errors, `/stock` route (7, 8, 9) | Small gaps |
 | Should | Photo limits and messages (10) | Confusing upload errors |
 | Should | "Pending" on the edited section only (13) | The app says the store is under review when it is live |
+| **Must** | Product form: show the customer price (16) | The seller does not know what customers will pay |
 | Optional | Excel upload screen (11) | Only if the app has bulk upload |
 
 No field was removed. One number changed meaning: `totalSales` in analytics
@@ -699,3 +701,34 @@ send a withdrawal from it.
 **Products**
 - [ ] Weight is saved and shows again on edit.
 - [ ] Excel: a sheet with one wrong row shows "1 saved, 1 failed" and the reason.
+
+---
+
+## 16. Commission on top of the price
+
+New on 22 Dec 2026 (works on live once the owner releases it). Commission is **added to** the
+seller's price instead of being taken out of it.
+
+| Seller types | Commission 10% | Customer sees | Seller receives |
+|---|---|---|---|
+| ₹500 | ₹50 | ₹550 | **₹500** |
+
+**Product form.** Label the price "Your price (you receive this)" and ask the server for the
+rest when the category or price changes:
+
+```
+GET /seller/commission-preview?categoryId=<id>&price=500&mrp=600
+→ { "type": "percentage", "value": 10, "sellerPrice": 500, "commission": 50, "customerPrice": 550, "youReceive": 500 }
+```
+
+`type` is `amount` when the owner set a fixed sum per item. Do this for every variant too.
+`/seller/products` and the seller's menu keep returning the **seller's** price: do not add
+commission to it before saving.
+
+**MRP.** Saving fails with 400 when the customer price would be above the MRP. Show the
+server's `message`: it gives the highest price the seller can set.
+
+**Orders.** Item `price` is what the customer paid (₹550). In the order's `finance`:
+`itemTotal` 550 − `commission` 50 = `netPayout` 500. `returned` is the value of refunded items,
+already taken out of `netPayout`. For orders without `sellerSubtotal` (placed earlier) the
+commission came out of the seller's price.

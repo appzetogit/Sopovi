@@ -8,7 +8,6 @@
  * attr[...], minPrice, maxPrice, inStockOnly, sort, page, limit, facets).
  */
 import { comparePrice, shownPrice } from "@store/utils/finalPrice"
-import ChargesNote from "@store/components/user/ChargesNote"
 import { useEffect, useMemo, useState } from "react"
 import { Link } from "react-router-dom"
 import { X, ChevronLeft, ChevronRight } from "lucide-react"
@@ -97,7 +96,6 @@ export function ListingTile({ product, channel, etaMinutes, onAddToCart }) {
           <PriceTag price={price} mrp={mrp} />
           {off ? <DealBadge percent={off} /> : null}
         </div>
-        <ChargesNote product={product} className="text-[11px] leading-3 text-wh-muted" />
         {rating ? (
           <span className="text-[11px] text-wh-muted" aria-label={`Rated ${rating.toFixed(1)} out of 5`}>
             <span className="text-wh-brand" aria-hidden="true">{"★".repeat(Math.round(rating))}</span> {rating.toFixed(1)}

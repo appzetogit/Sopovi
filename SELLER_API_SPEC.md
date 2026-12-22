@@ -178,6 +178,7 @@ in the store's room. Status changes arrive as `order_status_update`.
 | Method | Path | |
 |---|---|---|
 | GET | `/seller/finance` | Earnings, commission, settlements. `wallet.payoutDate` and `wallet.lastPayout` (`amount`, `transactionId`, `paidAt`) are the last paid withdrawal; each order has `isSettled` / `settledAt` |
+| GET | `/seller/commission-preview` | `?categoryId=&price=&mrp=` → `{ type, value, sellerPrice, commission, customerPrice, youReceive }`. For the product form |
 | GET | `/seller/analytics` | Sales dashboard, by order date. Sales are item value, without tax and fees; `totalCustomerPaid` includes them |
 | POST | `/seller/withdraw` | Request a payout |
 | GET | `/seller/withdrawals` | Payout history |
@@ -188,6 +189,15 @@ in the store's room. Status changes arrive as `order_status_update`.
 | GET | `/seller/subscription/transactions` | |
 | GET | `/seller/subscription-history` | |
 | GET | `/settings/seller-subscription` | Plans on offer (public) |
+
+**Commission is added on top of the seller's price.** The seller sends and reads their own
+price on products (₹500); customers see and pay ₹550 at 10%. A product is refused with 400
+when the customer price would be above its MRP; the message gives the highest price allowed.
+On orders, item `price` is the customer price; `sellerPrice` and `commissionAmount` are the
+split of one unit. In `finance`: `itemTotal` − `commission` = `netPayout` (before discounts the
+seller funds), `sellerSubtotal` is the seller's own total, `returned` is the value of refunded
+items. Orders placed before this change have no `sellerSubtotal`: their commission was taken
+out of the seller's price.
 
 ## Support
 

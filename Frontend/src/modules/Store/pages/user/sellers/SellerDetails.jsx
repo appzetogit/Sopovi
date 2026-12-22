@@ -1,4 +1,4 @@
-import { shownPrice } from "@store/utils/finalPrice"
+import { shownPrice, priceText } from "@store/utils/finalPrice"
 import { useStoreMode } from "@store/context/StoreModeContext"
 import { channelAvailability, stockLabel } from "@store/utils/channelStock"
 import { useState, useEffect, useRef, Component, useMemo } from "react"
@@ -1614,7 +1614,7 @@ function SellerDetailsContent() {
 
   // Helper function to calculate final price after discount
   const getFinalPrice = (item) => {
-    // What the menu shows: GST and platform fee included.
+    // What the menu shows.
     if (item.finalPrice != null) return shownPrice(item);
     // If discount exists, calculate from originalPrice, otherwise use price directly
     if (item.originalPrice && item.discountAmount && item.discountAmount > 0) {
@@ -3657,11 +3657,11 @@ function SellerDetailsContent() {
                               <>
                                 {showStrike ? (
                                   <span className="text-xs line-through text-white/70">
-                                    {RUPEE_SYMBOL}{Math.round(comparePrice)}
+                                    {RUPEE_SYMBOL}{priceText(comparePrice)}
                                   </span>
                                 ) : null}
                                 <span className="text-sm font-bold tabular-nums">
-                                  {RUPEE_SYMBOL}{Math.round(sellPrice)}
+                                  {RUPEE_SYMBOL}{priceText(sellPrice)}
                                 </span>
                                 {discountPercent > 0 ? (
                                   <span className="text-[10px] font-bold uppercase tracking-wide text-white/95">

@@ -2,7 +2,7 @@ import mongoose from 'mongoose';
 import { Product } from '../../admin/models/product.model.js';
 import { Category } from '../../admin/models/category.model.js';
 import { Seller } from '../models/seller.model.js';
-import { loadPriceCharges, withFinalPrices } from '../../shared/finalPrice.js';
+import { forCustomer, loadPriceCharges, withFinalPrices } from '../../shared/finalPrice.js';
 import { getProductDisplayOtherPrice, getProductDisplayPrice, serializeProductVariants } from '../../admin/services/productVariant.service.js';
 import { restoreExpiredProductAvailability } from './productAvailability.service.js';
 import {
@@ -143,7 +143,8 @@ export async function listPublicProducts(query = {}) {
     ]);
 
     const products = list
-        .map((product) => {
+        .map((doc) => {
+        const product = forCustomer(doc, charges);
         const seller = sellerMap.get(String(product.sellerId));
         const price = getProductDisplayPrice(product);
         return withFinalPrices({
@@ -182,7 +183,7 @@ export async function listPublicProducts(query = {}) {
             isAvailable: product.isAvailable !== false,
             preparationTime: product.preparationTime || '',
             approvalStatus: product.approvalStatus || 'approved'
-        }, product.gstRate, charges);
+        });
     })
         .filter((product) => product.isAvailable !== false)
         .slice(0, limit);
@@ -201,7 +202,7 @@ export async function listPublicProducts(query = {}) {
 export async function getPublicProduct(productId, query = {}) {
     if (!productId || !mongoose.Types.ObjectId.isValid(String(productId))) return null;
     const channel = channelForFulfilmentMode(parseFulfilmentMode(query.fulfilmentMode));
-    const product = await Product.findOne({ _id: productId, approvalStatus: 'approved' }).lean();
+    const product = forCustomer(await Product.findOne({ _id: productId, approvalStatus: 'approved' }).lean(), await loadPriceCharges());
     if (!product) return null;
     const seller = await Seller.findOne({ _id: product.sellerId, status: 'approved' })
         .select('_id sellerName status channels profileImage rating totalRatings estimatedDeliveryTime estimatedDeliveryTimeMinutes isAcceptingOrders zoneId location.area location.city')
@@ -273,7 +274,7 @@ export async function getPublicProduct(productId, query = {}) {
             tags: product.tags || [],
             variants,
             options,
-        }, product.gstRate, await loadPriceCharges()),
+        }),
         seller: { ...seller, channels: serializeSellerChannels(seller), isAcceptingOrders: seller.isAcceptingOrders !== false },
     };
 }

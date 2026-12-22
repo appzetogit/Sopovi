@@ -1,3 +1,5 @@
+import { reverseReturnedShare } from './orderTransaction.service.js';
+import { refreshSellerSettlementSafely } from '../../seller/services/sellerSettlement.service.js';
 import mongoose from 'mongoose';
 import { Order } from '../models/order.model.js';
 import { ReturnRequest, OPEN_RETURN_STATUSES } from '../models/returnRequest.model.js';
@@ -191,6 +193,8 @@ async function createReplacementOrder(ret) {
             variantPrice: 0,
             price: 0,
             otherPrice: 0,
+            sellerPrice: 0,
+            commissionAmount: 0,
             quantity: Number(i.quantity) || 1,
             image: v?.images?.[0] || p.images?.[0] || p.image || i.image || '',
         };
@@ -600,6 +604,8 @@ export async function receiveAndRefundReturnAdmin(id, adminId, { note = '' } = {
         { new: true }
     ).lean();
 
+    await takeReturnOffPayout(ret);
+
     if (outcome.amount > 0) {
         await Order.updateOne(
             { _id: ret.orderId },
@@ -616,6 +622,16 @@ export async function receiveAndRefundReturnAdmin(id, adminId, { note = '' } = {
                 : `Your return on order #${done.orderReadableId} is complete.`)
     );
     return done;
+}
+
+/** The customer has their money by now, so a failure here is logged for the admin, not thrown. */
+async function takeReturnOffPayout(ret) {
+    try {
+        const order = await Order.findById(ret.orderId).lean();
+        if (order && (await reverseReturnedShare(order, ret))) await refreshSellerSettlementSafely(order.sellerId);
+    } catch (err) {
+        logger.error(`[CRITICAL] seller payout not reduced for return ${ret._id}: ${err?.message || err}`);
+    }
 }
 
 /** Moves the money: the order's refund path, keyed by the return so it pays once. */

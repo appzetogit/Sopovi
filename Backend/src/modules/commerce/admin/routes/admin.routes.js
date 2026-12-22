@@ -1,3 +1,4 @@
+import { refreshCustomerPrices } from '../../shared/commission.js';
 import express from 'express';
 import * as paymentController from '../../../../core/payments/payment.controller.js';
 import * as attributeController from '../controllers/attribute.controller.js';
@@ -308,6 +309,11 @@ router.delete('/sellers/:id/permanent', adminController.permanentlyDeleteSeller)
 
 
 // ----- Seller Commission -----
+// Commission is part of the price customers see, so a new rate clears their cached lists.
+router.use(['/seller-commissions', '/categories'], (req, res, next) => {
+    if (req.method !== 'GET') res.on('finish', () => { if (res.statusCode < 400) void refreshCustomerPrices(); });
+    next();
+});
 router.get('/seller-commissions/bootstrap', adminController.getSellerCommissionBootstrap);
 router.get('/seller-commissions', adminController.getSellerCommissions);
 router.post('/seller-commissions', adminController.createSellerCommission);
@@ -413,7 +419,7 @@ router.delete('/feedback-experiences/:id', feedbackExperienceController.deleteFe
 
 // ----- Fee Settings -----
 router.get('/fee-settings', adminController.getFeeSettings);
-// Storefront prices include GST and the platform fee (finalPrice), so cached lists must go.
+// Cached customer lists go when fees change.
 router.put('/fee-settings', (_req, res, next) => {
     res.on('finish', () => {
         if (res.statusCode >= 400) return;

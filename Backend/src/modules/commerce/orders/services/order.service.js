@@ -736,14 +736,16 @@ export async function createOrder(userId, dto, options = {}) {
     const feeSettings = await loadActiveFeeSettings();
     const riderEarning = calculateRiderEarning(feeSettings, distanceKm) || 0;
     
-    // Calculate seller commission from subtotal
+    // The commission inside the subtotal, from the lines' own split
     let sellerCommission = 0;
     try {
       const snapshot = await orderTransactionService.getSellerCommissionSnapshot({
         pricing: normalizedPricing,
-        sellerId: sellerId
+        sellerId: sellerId,
+        items: resolvedItems,
       });
       sellerCommission = Number(snapshot?.commissionAmount) || 0;
+      normalizedPricing.sellerSubtotal = snapshot?.sellerSubtotal ?? null;
     } catch (err) {
       logger.error(`Commission calculation failed for order: ${err.message}`);
     }
@@ -1277,6 +1279,9 @@ async function buildAdminTransactionView(orderMongoId) {
       status: tx.status || null,
       paymentMethod: tx.paymentMethod || tx.payment?.method || null,
       amounts: tx.amounts || null,
+      // null on orders from before commission was added on top of the seller's price.
+      sellerSubtotal: tx.pricing?.sellerSubtotal ?? null,
+      returns: tx.returns || [],
       settlement: tx.settlement || null,
       history: Array.isArray(tx.history)
         ? tx.history.map((entry) => ({
@@ -1306,6 +1311,8 @@ function buildSellerFinanceViewSync(order, tx = null) {
   if (tx?.amounts) {
     return {
       itemTotal: subtotal,
+      sellerSubtotal: pricing.sellerSubtotal ?? null,
+      returned: (tx.returns || []).reduce((s, r) => s + (Number(r.itemsValue) || 0), 0),
       packagingFee,
       commission: Number(tx.amounts.sellerCommission) || 0,
       sellerDiscountShare: Number(tx.amounts.sellerDiscountShare) || 0,
@@ -1322,6 +1329,8 @@ function buildSellerFinanceViewSync(order, tx = null) {
   const netPayout = Math.max(0, Math.round((subtotal + packagingFee - commission) * 100) / 100);
   return {
     itemTotal: subtotal,
+    sellerSubtotal: pricing.sellerSubtotal ?? null,
+    returned: 0,
     packagingFee,
     commission,
     sellerDiscountShare: 0,

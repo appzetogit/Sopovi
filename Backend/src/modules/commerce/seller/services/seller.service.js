@@ -1,3 +1,4 @@
+import { forCustomer, loadPriceCharges } from '../../shared/finalPrice.js';
 import { findZoneForPoint } from '../../shared/zoneServiceability.js';
 import { reverseGeocodePincode } from '../../orders/utils/googleMaps.js';
 import { Seller } from '../models/seller.model.js';
@@ -2042,12 +2043,13 @@ export const listApprovedSellers = async (query = {}) => {
                 isRecommended: true,
                 approvalStatus: 'approved'
             })
-                .select('sellerId name price image')
+                .select('sellerId categoryId name price mrp image')
                 .sort({ createdAt: -1 })
                 .lean()
             : [];
 
-        const recommendedMap = recommendedItemsRaw.reduce((acc, item) => {
+        const commission = await loadPriceCharges();
+        const recommendedMap = recommendedItemsRaw.map((p) => forCustomer(p, commission)).reduce((acc, item) => {
             const rId = String(item.sellerId);
             if (!acc[rId]) acc[rId] = [];
             if (acc[rId].length < 10) {
@@ -2124,12 +2126,13 @@ export const listApprovedSellers = async (query = {}) => {
             isRecommended: true,
             approvalStatus: 'approved'
         })
-            .select('sellerId name price image')
+            .select('sellerId categoryId name price mrp image')
             .sort({ createdAt: -1 })
             .lean()
         : [];
 
-    const recommendedMap = recommendedItemsRaw.reduce((acc, item) => {
+    const commission = await loadPriceCharges();
+    const recommendedMap = recommendedItemsRaw.map((p) => forCustomer(p, commission)).reduce((acc, item) => {
         const rId = String(item.sellerId);
         if (!acc[rId]) acc[rId] = [];
         if (acc[rId].length < 10) {

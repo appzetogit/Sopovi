@@ -3,7 +3,7 @@
  * Products come straight from searchAPI / catalogAPI, so every getter has to
  * cope with the two shapes the catalogue returns (flat product and variant-led).
  */
-import { comparePrice, shownPrice } from "@store/utils/finalPrice"
+import { comparePrice, shownPrice, priceText } from "@store/utils/finalPrice"
 import { mediaUrl } from "../desktopCart"
 
 export const cx = (...a) => a.filter(Boolean).join(" ")
@@ -17,7 +17,7 @@ export const productId = (p) => String(p?._id || p?.id || "")
 
 export const productName = (p) => p?.name || p?.title || "Product"
 
-/** The price a card shows: GST and platform fee included. Never add this one to the cart. */
+/** The price a card shows, and the cart charges per item before GST and fees. */
 export const productPrice = (p) => shownPrice(p)
 
 export const productMrp = (p) =>
@@ -35,4 +35,4 @@ export const productPack = (p) => {
 /** Variants mean the customer has to choose, so the card links out to the product page. */
 export const productHasOptions = (p) => Array.isArray(p?.variants) && p.variants.length > 0
 
-export const formatMoney = (n) => Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })
+export const formatMoney = priceText

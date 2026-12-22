@@ -9,7 +9,7 @@ import {
 } from '../validators/storefront.validator.js';
 import { productChannelFields } from '../../shared/channels.js';
 import { serializeProductVariants } from '../../admin/services/productVariant.service.js';
-import { finalPriceExpression, loadPriceCharges, withFinalPrices } from '../../shared/finalPrice.js';
+import { forCustomer, loadPriceCharges, productPriceExpression, variantPriceExpression, withFinalPrices } from '../../shared/finalPrice.js';
 import { packSizeRegex } from './queryParser.service.js';
 import { Category } from '../../admin/models/category.model.js';
 
@@ -39,11 +39,6 @@ export const SORTS = {
     price_desc: { _price: -1, _id: 1 },
     rating: { rating: -1, totalRatings: -1, _id: 1 },
     newest: { createdAt: -1, _id: 1 },
-};
-
-const FINAL_SORTS = {
-    price_asc: { _final: 1, _id: 1 },
-    price_desc: { _final: -1, _id: 1 },
 };
 
 /** An active variant, as a filter sees it. */
@@ -84,38 +79,21 @@ export function attributeFilter(attr, channel = null) {
     return { variants: { $elemMatch: { ...sellableVariant(channel), $and: [...clauses, ...sellableStock(channel)] } } };
 }
 
-/** Price range against what can actually be bought: an active variant's price, or the product's. */
-export function priceFilter(min, max) {
+/** Customer price range against what can actually be bought: an active variant's price, or the product's. */
+export function priceFilter(min, max, commission) {
     if (min === null && max === null) return null;
-    const range = {};
-    if (min !== null) range.$gte = min;
-    if (max !== null) range.$lte = max;
-    return {
-        $or: [
-            { 'variants.0': { $exists: false }, price: range },
-            { variants: { $elemMatch: { ...ACTIVE, price: range } } },
-        ],
-    };
-}
-
-/** The same, against final prices (GST and platform fee included). */
-export function finalPriceFilter(min, max, charges) {
-    if (min === null && max === null) return null;
-    const inRange = (price) => {
-        const final = finalPriceExpression(price, charges);
-        return { $and: [...(min !== null ? [{ $gte: [final, min] }] : []), ...(max !== null ? [{ $lte: [final, max] }] : [])] };
-    };
+    const inRange = (price) => ({ $and: [...(min !== null ? [{ $gte: [price, min] }] : []), ...(max !== null ? [{ $lte: [price, max] }] : [])] });
     return {
         $expr: {
             $cond: [
                 { $eq: [{ $size: { $ifNull: ['$variants', []] } }, 0] },
-                inRange('$price'),
+                inRange(productPriceExpression(commission)),
                 {
                     $anyElementTrue: [{
                         $map: {
                             input: { $ifNull: ['$variants', []] },
                             as: 'v',
-                            in: { $and: [{ $ne: ['$$v.isActive', false] }, inRange('$$v.price')] },
+                            in: { $and: [{ $ne: ['$$v.isActive', false] }, inRange(variantPriceExpression(commission))] },
                         },
                     }],
                 },
@@ -178,19 +156,25 @@ function scoreExpression(term) {
     };
 }
 
-/** The cheapest active variant's price, else the product's: what "from ₹X" shows and price sorts use. */
-const PRICE_EXPRESSION = {
+/** The cheapest active variant's customer price, else the product's: what "from ₹X" shows and price sorts use. */
+const cheapestPrice = (commission) => ({
     $let: {
         vars: {
             active: {
                 $filter: { input: { $ifNull: ['$variants', []] }, as: 'v', cond: { $ne: ['$$v.isActive', false] } },
             },
         },
-        in: { $cond: [{ $gt: [{ $size: '$$active' }, 0] }, { $min: '$$active.price' }, '$price'] },
+        in: {
+            $cond: [
+                { $gt: [{ $size: '$$active' }, 0] },
+                { $min: { $map: { input: '$$active', as: 'v', in: variantPriceExpression(commission) } } },
+                productPriceExpression(commission),
+            ],
+        },
     },
-};
+});
 
-async function facetsFor(match, channel = null, priceExpression = PRICE_EXPRESSION) {
+async function facetsFor(match, channel, priceExpression) {
     // Only sizes/colours that can be bought here: "M (3)" has to lead to three Ms.
     const variantMatch = { 'variants.isActive': { $ne: false } };
     if (channel) {
@@ -239,9 +223,9 @@ async function facetsFor(match, channel = null, priceExpression = PRICE_EXPRESSI
  * inStockOnly, quickOnly, minPrice,
  * maxPrice, brand (comma list), attr[Name]=v1,v2, packSize ("5 kg"), sort, page, limit, facets.
  *
- * finalPrices=1 makes minPrice, maxPrice, minDiscount, price sorts and the price
- * facet work on `finalPrice` (GST and platform fee included), for a storefront
- * that shows those. Without it they use the product's own price.
+ * minPrice, maxPrice, minDiscount, price sorts and the price facet all work on the
+ * customer's price (commission included), which is what is shown. finalPrices=1,
+ * which older apps send, changes nothing.
  *
  * Matching is by word: each word must appear in the name, brand, tags or
  * category, as a prefix or mid-word, which is what someone typing "mil" or
@@ -295,16 +279,13 @@ export async function searchProducts(query = {}) {
     const brands = toList(query.brand);
     if (brands.length) filters.push({ brand: { $in: brands.map((b) => new RegExp(`^${escapeRegex(b)}$`, 'i')) } });
     const charges = await loadPriceCharges();
-    const byFinal = isTrue(query.finalPrices);
-    const price = byFinal
-        ? finalPriceFilter(toNumber(query.minPrice), toNumber(query.maxPrice), charges)
-        : priceFilter(toNumber(query.minPrice), toNumber(query.maxPrice));
+    const price = priceFilter(toNumber(query.minPrice), toNumber(query.maxPrice), charges);
     if (price) filters.push(price);
     // "Minimum 35% off" tiles (QUICK_MOBILE_SPEC.md): the saving on the listed
     // MRP, for products that carry one.
     const minDiscount = toNumber(query.minDiscount);
     if (minDiscount && minDiscount > 0 && minDiscount < 100) {
-        const paid = byFinal ? finalPriceExpression('$price', charges) : '$price';
+        const paid = productPriceExpression(charges);
         // The price cards cross out: the MRP, else the seller's "other price".
         const compare = { $cond: [{ $gt: ['$mrp', 0] }, '$mrp', { $ifNull: ['$otherPrice', 0] }] };
         filters.push({
@@ -341,9 +322,8 @@ export async function searchProducts(query = {}) {
 
     const [agg] = await Product.aggregate([
         { $match: match },
-        { $addFields: { ...scoreStage, _price: PRICE_EXPRESSION } },
-        ...(byFinal ? [{ $addFields: { _final: finalPriceExpression('$_price', charges) } }] : []),
-        { $sort: byFinal ? FINAL_SORTS[sortKey] || SORTS[sortKey] : SORTS[sortKey] },
+        { $addFields: { ...scoreStage, _price: cheapestPrice(charges) } },
+        { $sort: SORTS[sortKey] },
         {
             $facet: {
                 items: [{ $skip: skip }, { $limit: limitNumber }, { $project: { ...PROJECTION, _price: 1 } }],
@@ -352,7 +332,8 @@ export async function searchProducts(query = {}) {
         },
     ]);
 
-    const products = (agg?.items || []).map(({ _price, ...product }) => {
+    const products = (agg?.items || []).map(({ _price, ...doc }) => {
+        const product = forCustomer(doc, charges);
         const seller = sellerById.get(String(product.sellerId));
         return withFinalPrices({
             ...product,
@@ -373,7 +354,7 @@ export async function searchProducts(query = {}) {
                     estimatedDeliveryTimeMinutes: seller.estimatedDeliveryTimeMinutes ?? null,
                 }
                 : null,
-        }, product.gstRate, charges);
+        });
     });
 
     return {
@@ -386,7 +367,7 @@ export async function searchProducts(query = {}) {
         zoneFiltered: Boolean(zoneId && mongoose.Types.ObjectId.isValid(zoneId)),
         // Counted over everything matching the search and filters, so the
         // filter sheet only offers choices that lead somewhere.
-        ...(isTrue(query.facets) ? { facets: await facetsFor(match, channel, byFinal ? finalPriceExpression(PRICE_EXPRESSION, charges) : PRICE_EXPRESSION) } : {}),
+        ...(isTrue(query.facets) ? { facets: await facetsFor(match, channel, cheapestPrice(charges)) } : {}),
     };
 }
 

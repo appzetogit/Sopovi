@@ -1,3 +1,5 @@
+import { comparePrice, shownPrice } from "@store/utils/finalPrice"
+import ChargesNote from "@store/components/user/ChargesNote"
 import { useMemo, useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import { Heart, Minus, Plus, ShoppingCart, Star, Zap } from "lucide-react"
@@ -62,8 +64,10 @@ export default function ProductTile({ product, showSizes = true }) {
   const variant = chosen?.variant || (variants.length === 1 ? variants[0] : null)
 
   const price = Number(variant?.price ?? product?.displayPrice ?? product?.price ?? 0)
-  const mrp = Number(variant?.mrp ?? product?.mrp ?? 0)
-  const off = percentOff(price, mrp)
+  const mrp = comparePrice(product, variant)
+  // `price` goes into the cart; the card shows what one costs with GST and the fee.
+  const shown = shownPrice(product, variant)
+  const off = percentOff(shown, mrp)
   const rating = Number(product?.rating) > 0 ? Number(product.rating) : null
   const ratingCount = Number(product?.ratingCount ?? product?.totalRatings) || 0
   // Before a size is picked, the card is in stock if any size is.
@@ -93,7 +97,7 @@ export default function ProductTile({ product, showSizes = true }) {
         sellerId,
         name: product?.name,
         image,
-        price,
+        price: shown,
         mrp,
         sellerName,
         mode: channel,
@@ -195,10 +199,11 @@ export default function ProductTile({ product, showSizes = true }) {
           </p>
         ) : null}
         <p className="flex flex-wrap items-baseline gap-x-1.5">
-          <span className="text-[15px] font-bold text-gray-900">₹{price.toLocaleString("en-IN")}</span>
-          {mrp > price ? <span className="text-[11px] text-gray-400 line-through">₹{mrp.toLocaleString("en-IN")}</span> : null}
+          <span className="text-[15px] font-bold text-gray-900">₹{shown.toLocaleString("en-IN")}</span>
+          {mrp > shown ? <span className="text-[11px] text-gray-400 line-through">₹{mrp.toLocaleString("en-IN")}</span> : null}
           {off > 0 ? <span className="text-[11px] font-bold text-[#1E9E48]">{off}% OFF</span> : null}
         </p>
+        <ChargesNote product={product} variant={variant} />
 
         {showSizes && sizes.length > 1 ? (
           <div className={`flex flex-wrap gap-1 ${nudge ? "wh-pop" : ""}`} role="radiogroup" aria-label="Size">

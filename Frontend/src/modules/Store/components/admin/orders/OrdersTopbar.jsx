@@ -18,6 +18,7 @@ export default function OrdersTopbar({
   activeFiltersCount,
   onExport,
   onSettingsClick,
+  onInvoicesClick,
 }) {
   return (
     <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-6">
@@ -30,7 +31,7 @@ export default function OrdersTopbar({
             </span>
           </h1>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <div className="relative flex-1 sm:flex-initial">
             <input
               type="text"
@@ -43,6 +44,15 @@ export default function OrdersTopbar({
               <Search className="w-4 h-4 text-slate-500" />
             </button>
           </div>
+          {onInvoicesClick && (
+            <button
+              onClick={onInvoicesClick}
+              className="px-4 py-2.5 text-sm font-medium rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 flex items-center gap-2 transition-all"
+            >
+              <FileText className="w-4 h-4" />
+              <span className="text-black font-bold">Invoices</span>
+            </button>
+          )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button className="px-4 py-2.5 text-sm font-medium rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 flex items-center gap-2 transition-all">

@@ -14,6 +14,8 @@ export const normalizeProductVariants = (value) =>
         name,
         price,
         otherPrice: Number(entry?.otherPrice) || 0,
+        // What the shopper pays for one (GST and platform fee included), when the server sent it.
+        ...(entry?.finalPrice != null ? { finalPrice: Number(entry.finalPrice) } : {}),
       }
     })
     .filter(Boolean)

@@ -1,3 +1,4 @@
+import { finalPriceOf, loadPriceCharges } from '../../shared/finalPrice.js';
 import mongoose from 'mongoose';
 import { SavedForLater } from '../models/savedForLater.model.js';
 import { UserCart } from '../models/userCart.model.js';
@@ -76,7 +77,7 @@ function checkSellable(product, seller, variantId, channel) {
     return { ok: true, reason: null, message: null, variant, onHand, limit };
 }
 
-function describe(row, product, seller, check) {
+function describe(row, product, seller, check, charges) {
     const variant = check?.variant || (row.variantId ? (product?.variants || []).find((v) => String(v._id) === String(row.variantId)) : null);
     const price = Number(variant ? variant.price : product?.price) || 0;
     const other = Number(variant ? variant.otherPrice : product?.otherPrice) || 0;
@@ -92,6 +93,7 @@ function describe(row, product, seller, check) {
         name: product?.name || 'Item no longer sold',
         image,
         price,
+        ...(charges ? { finalPrice: finalPriceOf(price, product?.gstRate, charges) } : {}),
         otherPrice: other > price ? other : 0,
         sellerId: product ? String(product.sellerId) : '',
         sellerName: seller?.sellerName || '',
@@ -116,11 +118,11 @@ async function loadCatalog(productIds) {
 export async function listSavedForLater(userId, mode) {
     const m = parseMode(mode);
     const rows = await SavedForLater.find({ userId: toId(userId), mode: m }).sort({ updatedAt: -1 }).lean();
-    const { productById, sellerById } = await loadCatalog(rows.map((r) => r.productId));
+    const [{ productById, sellerById }, charges] = await Promise.all([loadCatalog(rows.map((r) => r.productId)), loadPriceCharges()]);
     const items = rows.map((row) => {
         const product = productById.get(String(row.productId));
         const seller = product ? sellerById.get(String(product.sellerId)) : null;
-        return describe(row, product, seller, checkSellable(product, seller, row.variantId, m));
+        return describe(row, product, seller, checkSellable(product, seller, row.variantId, m), charges);
     });
     return { mode: m, items, count: items.length };
 }
@@ -180,7 +182,7 @@ export async function saveForLater(userId, body = {}) {
     const { productById, sellerById } = await loadCatalog([productId]);
     const p = productById.get(String(productId));
     const s = p ? sellerById.get(String(p.sellerId)) : null;
-    return { item: describe(row, p, s, checkSellable(p, s, variantId, mode)), removedFromCart, created: !exists };
+    return { item: describe(row, p, s, checkSellable(p, s, variantId, mode), await loadPriceCharges()), removedFromCart, created: !exists };
 }
 
 /**

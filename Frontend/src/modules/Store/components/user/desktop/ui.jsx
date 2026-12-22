@@ -2,6 +2,8 @@
  * Shared desktop storefront pieces (DESKTOP_THEME.md). Desktop-only: use them
  * inside lg+ layouts so mobile stays unchanged.
  */
+import { comparePrice, shownPrice } from "@store/utils/finalPrice"
+import ChargesNote from "@store/components/user/ChargesNote"
 import { Link } from 'react-router-dom'
 import { useStoreMode } from '@store/context/StoreModeContext'
 import { formatDeliveryWindow, useQuickEta, useShopDeliveryEstimate } from './useDeliveryEstimates'
@@ -130,8 +132,6 @@ export function DeliveryPromise({ mode = 'shop', etaMinutes, date, className }) 
 const productImage = (p) =>
   p?.imageUrl || p?.image || (Array.isArray(p?.images) ? (typeof p.images[0] === 'string' ? p.images[0] : p.images[0]?.url) : null) || ''
 
-const productPrice = (p) => p?.price ?? p?.salePrice ?? p?.variants?.[0]?.price
-const productMrp = (p) => p?.mrp ?? p?.originalPrice ?? p?.variants?.[0]?.mrp
 
 /**
  * Result/carousel tile: image on light grey square, 2-line title, rating,
@@ -141,8 +141,8 @@ const productMrp = (p) => p?.mrp ?? p?.originalPrice ?? p?.variants?.[0]?.mrp
 export function ProductTile({ product, onAddToCart, href, mode, etaMinutes, deliveryDate, compact = false, className }) {
   const { storePath } = useStoreMode()
   if (!product) return null
-  const price = productPrice(product)
-  const mrp = productMrp(product)
+  const price = shownPrice(product)
+  const mrp = comparePrice(product)
   const off = percentOff(price, mrp)
   const img = productImage(product)
   const name = product.name || product.title || 'Product'
@@ -171,6 +171,7 @@ export function ProductTile({ product, onAddToCart, href, mode, etaMinutes, deli
           </span>
         ) : null}
         <PriceTag price={price} mrp={mrp} />
+        <ChargesNote product={product} className="text-[11px] leading-3 text-wh-muted" />
         {mode ? <DeliveryPromise mode={mode} etaMinutes={etaMinutes} date={deliveryDate} /> : null}
         {!compact && onAddToCart ? (
           <div className="mt-auto pt-2">

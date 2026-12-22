@@ -5,6 +5,7 @@
  * ADD turns into a "− qty +" stepper in the same 66×32 box (no layout shift)
  * and drives the real cart through useQuickCartLine.
  */
+import ChargesNote from "@store/components/user/ChargesNote"
 import { Clock, Minus, Plus } from "lucide-react"
 import { Link } from "react-router-dom"
 import { useStoreMode } from "@store/context/StoreModeContext"
@@ -168,6 +169,7 @@ export default function QuickProductCard({ product, etaMinutes }) {
             {mrp && mrp > price ? (
               <s className="text-[11px] text-wh-muted">₹{formatMoney(mrp)}</s>
             ) : null}
+            <ChargesNote product={product} className="text-[10px] leading-3 text-wh-muted" />
           </span>
           <QuickAddControl product={product} name={name} to={to} />
         </div>

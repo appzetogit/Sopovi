@@ -3,7 +3,19 @@ import ms from 'ms';
 import { Otp } from './otp.model.js';
 import { config } from '../../config/env.js';
 import { logger } from '../../utils/logger.js';
-import { ValidationError } from '../auth/errors.js';
+import { ServiceUnavailableError, ValidationError } from '../auth/errors.js';
+
+const SMS_TIMEOUT_MS = 15000;
+const SMS_SEND_FAILED = 'We could not send the OTP right now. Please try again in a few minutes.';
+
+/**
+ * 91 + the 10-digit number. Decided by length: a 10-digit number can itself
+ * start with 91 (91234 56789), so a "91" at the front proves nothing.
+ */
+export const toIndianMsisdn = (phone) => {
+    const digits = String(phone || '').replace(/\D/g, '').replace(/^0+/, '');
+    return digits.length === 10 ? `91${digits}` : digits;
+};
 
 const generateOtpCode = () => {
     const code = crypto.randomInt(1000, 9999);
@@ -14,11 +26,11 @@ const generateOtpCode = () => {
  * Sends SMS via MSG91 Flow API
  * @param {string} phone - 10-digit mobile number (will be prefixed with 91)
  * @param {string} otp
+ * @returns {Promise<boolean>} true when the provider accepted the message
  */
 export const sendSmsViaMsg91 = async (phone, otp) => {
     try {
-        const digits = String(phone || '').replace(/\D/g, '');
-        const msisdn = digits.startsWith('91') ? digits : `91${digits}`;
+        const msisdn = toIndianMsisdn(phone);
 
         const payload = {
             template_id: config.msg91OtpTemplateId,
@@ -42,6 +54,7 @@ export const sendSmsViaMsg91 = async (phone, otp) => {
                 accept: 'application/json',
             },
             body: JSON.stringify(payload),
+            signal: AbortSignal.timeout(SMS_TIMEOUT_MS),
         });
 
         const data = await response.json().catch(() => null);
@@ -49,12 +62,13 @@ export const sendSmsViaMsg91 = async (phone, otp) => {
         if (!response.ok || (data && data.type === 'error')) {
             const errMsg = data?.message || JSON.stringify(data) || response.statusText;
             logger.error(`❌ [MSG91 ERROR] Failed for ${msisdn}: ${errMsg}`);
-        } else {
-            logger.info(`✅ [MSG91] OTP sent successfully to ${msisdn}. ID: ${data?.message || 'OK'}`);
+            return false;
         }
+        logger.info(`✅ [MSG91] OTP sent successfully to ${msisdn}. ID: ${data?.message || 'OK'}`);
+        return true;
     } catch (error) {
         logger.error(`Error sending MSG91 OTP to ${phone}: ${error.message}`);
-        // Do NOT throw — OTP is already stored in DB; SMS failure should not block the flow
+        return false;
     }
 };
 
@@ -62,12 +76,16 @@ export const sendSmsViaMsg91 = async (phone, otp) => {
  * Sends SMS via SMS India Hub API
  * @param {string} phone - 10-digit mobile number (will be prefixed with 91)
  * @param {string} otp
+ * @returns {Promise<boolean>} true when the provider accepted the message
  */
 export const sendSmsViaIndiaHub = async (phone, otp) => {
+    const hasPanelLogin = Boolean(config.smsIndiaHubUsername && config.smsIndiaHubPassword);
+    if (!hasPanelLogin && !config.smsApiKey) {
+        logger.error('OTP SMS not sent: SMS India Hub is not configured (SMS_INDIA_HUB_USERNAME and SMS_INDIA_HUB_PASSWORD, or SMS_INDIA_HUB_API_KEY)');
+        return false;
+    }
     try {
-        // Normalize phone: strip non-digits, ensure 91 country code prefix
-        const digits = String(phone || '').replace(/\D/g, '');
-        const msisdn = digits.startsWith('91') ? digits : `91${digits}`;
+        const msisdn = toIndianMsisdn(phone);
 
         // Must match the DLT-registered template exactly; see config.otpSmsTemplate.
         const message = config.otpSmsTemplate.replace('{otp}', otp);
@@ -75,8 +93,8 @@ export const sendSmsViaIndiaHub = async (phone, otp) => {
         // SMS India Hub HTTP GET API — query param names are case-sensitive per SOP.
         // With a panel username + password use /api/mt/SendSMS; otherwise the legacy APIKey endpoint.
         let url;
-        if (config.smsIndiaHubUsername && config.smsIndiaHubPassword) {
-            url = new URL('http://cloud.smsindiahub.in/api/mt/SendSMS');
+        if (hasPanelLogin) {
+            url = new URL('https://cloud.smsindiahub.in/api/mt/SendSMS');
             url.searchParams.append('user', config.smsIndiaHubUsername);
             url.searchParams.append('password', config.smsIndiaHubPassword);
             url.searchParams.append('senderid', config.smsSenderId);
@@ -89,7 +107,7 @@ export const sendSmsViaIndiaHub = async (phone, otp) => {
             url.searchParams.append('PEId', config.smsPeId);
             url.searchParams.append('route', '0');
         } else {
-            url = new URL('http://cloud.smsindiahub.in/vendorsms/pushsms.aspx');
+            url = new URL('https://cloud.smsindiahub.in/vendorsms/pushsms.aspx');
             url.searchParams.append('APIKey', config.smsApiKey);
             url.searchParams.append('sid', config.smsSenderId);
             url.searchParams.append('msisdn', msisdn);
@@ -105,7 +123,7 @@ export const sendSmsViaIndiaHub = async (phone, otp) => {
         }
 
         logger.info(`[SMS] Sending OTP to ${msisdn} via SMS India Hub...`);
-        const response = await fetch(url.toString());
+        const response = await fetch(url.toString(), { signal: AbortSignal.timeout(SMS_TIMEOUT_MS) });
         const resultText = await response.text();
         logger.info(`[SMS] Raw response for ${msisdn}: ${resultText}`);
 
@@ -122,17 +140,20 @@ export const sendSmsViaIndiaHub = async (phone, otp) => {
                 // eslint-disable-next-line no-console
                 console.error('❌ [SMS ERROR] ErrorCode 006 = DLT Template mismatch. The message text must EXACTLY match your registered TRAI DLT template. Login to https://cloud.smsindiahub.in and verify the approved template text.');
             }
+            return false;
         } else if (/^\s*failed/i.test(resultText)) {
             // Plain-text failures such as "Failed#Invalid Login" (wrong API key / username).
             logger.error(`SMS India Hub ERROR for ${phone}: ${resultText}`);
+            return false;
         } else if (!response.ok) {
             logger.error(`SMS API HTTP error for ${phone}: ${response.status} – ${resultText}`);
-        } else {
-            logger.info(`✅ SMS sent successfully to ${msisdn}`);
+            return false;
         }
+        logger.info(`✅ SMS sent successfully to ${msisdn}`);
+        return true;
     } catch (error) {
         logger.error(`Error sending SMS to ${phone}: ${error.message}`);
-        // Do NOT throw — OTP is already stored in DB; SMS failure should not block the flow
+        return false;
     }
 };
 
@@ -223,7 +244,9 @@ export const createOrUpdateOtp = async (phone, { deliver, realOnly = false } = {
 
     // Only send the code if not in default OTP mode
     if (!useTestCode) {
-        await (deliver || sendSmsOtp)(phone, otp);
+        // A failed send must be said, not shown as "OTP sent": nobody can type a code they never got.
+        const sent = await (deliver || sendSmsOtp)(phone, otp);
+        if (sent === false) throw new ServiceUnavailableError(SMS_SEND_FAILED);
     }
 
     return otp;

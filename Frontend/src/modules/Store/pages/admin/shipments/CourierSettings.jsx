@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
 import { AlertTriangle, Copy, Loader2, Truck } from "lucide-react"
 import { adminAPI } from "@store/api"
+import { getCurrentUser } from "@store/utils/auth"
+import { isSuperAdmin } from "@store/utils/adminRbac"
 import { API_BASE_URL } from "@store/api/config"
 import { errorMessage } from "../reports/reportShared"
 
@@ -115,6 +117,10 @@ export default function CourierSettings() {
   }, [])
 
   useEffect(() => {
+    if (!isSuperAdmin(getCurrentUser("admin"))) {
+      setLoadError("Only the owner can view or edit courier settings.")
+      return
+    }
     adminAPI.getShippingSettings()
       .then((res) => show(res.data.data))
       .catch((err) => setLoadError(errorMessage(err, "Could not load courier settings")))

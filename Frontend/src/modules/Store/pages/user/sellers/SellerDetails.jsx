@@ -1,3 +1,4 @@
+import { shownPrice } from "@store/utils/finalPrice"
 import { useStoreMode } from "@store/context/StoreModeContext"
 import { channelAvailability, stockLabel } from "@store/utils/channelStock"
 import { useState, useEffect, useRef, Component, useMemo } from "react"
@@ -1396,7 +1397,7 @@ function SellerDetailsContent() {
         id: dishId,
         name: item.name,
         description: item.description,
-        price: item.price,
+        price: shownPrice(item),
         originalPrice: item.originalPrice,
         image: item.image,
         sellerId: sellerId,
@@ -1613,6 +1614,8 @@ function SellerDetailsContent() {
 
   // Helper function to calculate final price after discount
   const getFinalPrice = (item) => {
+    // What the menu shows: GST and platform fee included.
+    if (item.finalPrice != null) return shownPrice(item);
     // If discount exists, calculate from originalPrice, otherwise use price directly
     if (item.originalPrice && item.discountAmount && item.discountAmount > 0) {
       // Calculate discounted price from originalPrice
@@ -3637,8 +3640,8 @@ function SellerDetailsContent() {
                         <div className="flex items-center gap-1.5 rounded-lg bg-white/15 px-2 py-0.5">
                           {(() => {
                             const sellPrice = hasProductVariants(selectedItem)
-                              ? Number(getVariantForDish(selectedItem, selectedVariantId)?.price || selectedItem.price) || 0
-                              : Number(selectedItem.price) || 0
+                              ? shownPrice(selectedItem, getVariantForDish(selectedItem, selectedVariantId))
+                              : shownPrice(selectedItem)
                             const comparePrice = hasProductVariants(selectedItem)
                               ? Number(getVariantForDish(selectedItem, selectedVariantId)?.otherPrice) ||
                                 getProductDisplayOtherPrice(selectedItem)

@@ -1,3 +1,4 @@
+import { shownPrice } from "@store/utils/finalPrice"
 import { useEffect, useState } from "react"
 import { Link } from "react-router-dom"
 import { ShoppingBag } from "lucide-react"
@@ -59,7 +60,7 @@ export default function RecommendationRail({ productId, type = "similar", fallba
       <h3 className="text-sm font-bold text-gray-900 dark:text-white mb-3 px-1">{title}</h3>
       <div className="flex gap-3 overflow-x-auto pb-2 snap-x [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {products.map((p) => {
-          const price = p.displayPrice ?? p.price
+          const price = shownPrice(p)
           const image = p.image ? resolveMediaUrl(p.image) : ""
           return (
             <Link

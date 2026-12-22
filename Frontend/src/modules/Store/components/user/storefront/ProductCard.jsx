@@ -1,3 +1,5 @@
+import { comparePrice, shownPrice } from "@store/utils/finalPrice"
+import ChargesNote from "@store/components/user/ChargesNote"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "react-router-dom"
 import { Star } from "lucide-react"
@@ -86,8 +88,8 @@ export default function ProductCard({
     }
   }, [gallery.length])
 
-  const price = Number(product?.displayPrice ?? product?.price ?? 0)
-  const mrp = Number(product?.mrp ?? 0)
+  const price = shownPrice(product)
+  const mrp = comparePrice(product)
   const off = percentOff(price, mrp)
   const rating = Number(product?.rating) > 0 ? Number(product.rating) : null
   const ratingCount = Number(product?.ratingCount ?? product?.totalRatings) || 0
@@ -146,6 +148,7 @@ export default function ProductCard({
             ) : null}
             <span className="text-[14px] font-bold text-wh-text">₹{price.toLocaleString("en-IN")}</span>
           </div>
+          <ChargesNote product={product} className="text-[10px] leading-3 text-wh-muted" />
 
           {off > 0 ? (
             <span className="inline-block w-fit rounded bg-wh-success px-1.5 py-0.5 text-[10px] font-black text-white">

@@ -1,3 +1,4 @@
+import { finalPriceOf, loadPriceCharges } from '../../shared/finalPrice.js';
 import mongoose from 'mongoose';
 import { Product } from '../../admin/models/product.model.js';
 import { Category } from '../../admin/models/category.model.js';
@@ -66,6 +67,8 @@ async function categoryIdsForTerm(regex) {
     return [...ids, ...children.map((c) => c._id)];
 }
 
+const percentOff = (price, compare) => (compare > price ? Math.round(((compare - price) / compare) * 100) : 0);
+
 /**
  * Tool 1: Search products from live catalogue. Every term has to match, in any
  * order, in the name, brand or category; the description only if nothing does.
@@ -88,11 +91,14 @@ async function toolSearchProducts(terms, { maxPrice = null, sort = null } = {}) 
         };
     }));
 
+    const charges = await loadPriceCharges();
     const run = (filter) => Product.find(filter)
-        .select('_id name brand price mrp image images categoryName sellerId isAvailable availableIn variants')
+        .select('_id name brand price otherPrice mrp image images categoryName sellerId isAvailable availableIn variants gstRate')
         .sort(sort || { createdAt: -1 })
-        .limit(6)
-        .lean();
+        .limit(maxPrice ? 40 : 6)
+        .lean()
+        // "Under ₹500" means what the customer pays, GST and fee included.
+        .then((list) => (maxPrice ? list.filter((p) => finalPriceOf(p.price, p.gstRate, charges) <= Number(maxPrice)) : list).slice(0, 6));
 
     let items = await run(clauses.length ? { ...base, $and: clauses.map((c) => ({ $or: c.or })) } : base);
     if (!items.length && clauses.length) {
@@ -106,8 +112,9 @@ async function toolSearchProducts(terms, { maxPrice = null, sort = null } = {}) 
             name: p.name,
             brand: p.brand || '',
             price: p.price,
-            mrp: p.mrp || p.price,
-            discount: p.mrp && p.mrp > p.price ? Math.round(((p.mrp - p.price) / p.mrp) * 100) : 0,
+            finalPrice: finalPriceOf(p.price, p.gstRate, charges),
+            mrp: p.mrp || p.otherPrice || p.price,
+            discount: percentOff(p.price, p.mrp || p.otherPrice),
             image: primaryImage,
             hasVariants: Array.isArray(p.variants) && p.variants.length > 0,
             inStock: p.isAvailable !== false,

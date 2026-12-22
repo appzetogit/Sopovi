@@ -12,7 +12,9 @@ export async function deliveryEstimateController(req, res, next) {
         if (pincode && !/^\d{6}$/.test(pincode)) {
             return sendError(res, 400, 'pincode must be 6 digits');
         }
-        const data = await getDeliveryEstimate({ pincode });
+        const codParam = String(req.query?.cod ?? '').trim().toLowerCase();
+        const cod = codParam === '1' || codParam === 'true';
+        const data = await getDeliveryEstimate({ pincode, cod });
         return sendResponse(res, 200, 'Delivery estimate', data);
     } catch (error) {
         next(error);

@@ -84,7 +84,7 @@ import {
   STATUS_PRIORITY,
 } from './order.helpers.js';
 import { getShippingProvider, getShippingProviderFor } from '../../delivery/services/shipping/index.js';
-import { orderWeightGrams, parseWeightOverride } from './shipmentWeight.js';
+import { orderDimensions, orderWeightGrams, parseDimensionsOverride, parseWeightOverride } from './shipmentWeight.js';
 
 
 
@@ -3225,7 +3225,7 @@ async function processRefundAdmin__impl(orderId, amount, adminId) {
     return { success: true, order: normalizeOrderForClient(order) };
 }
 
-export async function createOrderShipmentSeller(orderId, sellerId, { weightGrams } = {}) {
+export async function createOrderShipmentSeller(orderId, sellerId, { weightGrams, dimensions } = {}) {
   const identity = buildOrderIdentityFilter(orderId);
   const order = await Order.findOne({
     ...identity,
@@ -3237,7 +3237,7 @@ export async function createOrderShipmentSeller(orderId, sellerId, { weightGrams
     throw new ValidationError("This order is not actionable yet");
   }
 
-  return bookOrderShipment(order, { byRole: 'SELLER', byId: sellerId, weightGrams });
+  return bookOrderShipment(order, { byRole: 'SELLER', byId: sellerId, weightGrams, dimensions });
 }
 
 /**
@@ -3248,7 +3248,7 @@ const SHIPMENT_BOOKABLE = ['confirmed', 'preparing', 'ready_for_pickup'];
 // Orders with a booking in flight in this process: a double tap books once.
 const shipmentBookingsInFlight = new Set();
 
-export async function bookOrderShipment(order, { byRole = 'SELLER', byId = null, weightGrams } = {}) {
+export async function bookOrderShipment(order, { byRole = 'SELLER', byId = null, weightGrams, dimensions } = {}) {
   if (order.shipment?.awb) {
     return { order: normalizeOrderForClient(order), shipment: order.shipment };
   }
@@ -3268,13 +3268,18 @@ export async function bookOrderShipment(order, { byRole = 'SELLER', byId = null,
   }
   shipmentBookingsInFlight.add(key);
   try {
-    return await bookOrderShipmentNow(order, { byRole, byId, weightGrams: parseWeightOverride(weightGrams) });
+    return await bookOrderShipmentNow(order, {
+      byRole,
+      byId,
+      weightGrams: parseWeightOverride(weightGrams),
+      dimensions: parseDimensionsOverride(dimensions),
+    });
   } finally {
     shipmentBookingsInFlight.delete(key);
   }
 }
 
-async function bookOrderShipmentNow(order, { byRole, byId, weightGrams }) {
+async function bookOrderShipmentNow(order, { byRole, byId, weightGrams, dimensions }) {
   const sellerId = order.sellerId;
 
   const [seller, customer] = await Promise.all([
@@ -3314,6 +3319,7 @@ async function bookOrderShipmentNow(order, { byRole, byId, weightGrams }) {
       codAmount: cashDue,
       paymentMethod: order.payment?.method,
       weightGrams: weightGrams ?? (await orderWeightGrams(order.items)),
+      dimensions: dimensions ?? (await orderDimensions(order.items)),
     });
   } catch (err) {
     if (err instanceof ValidationError) throw err;

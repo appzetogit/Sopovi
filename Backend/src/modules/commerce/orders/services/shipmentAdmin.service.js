@@ -208,13 +208,13 @@ export async function syncActiveShipmentTracking({ limit = 100, staleMinutes = 2
 }
 
 /** Books the courier on the seller's behalf (same path the seller uses). */
-export async function bookShipmentAdmin(orderId, adminId, { weightGrams } = {}) {
+export async function bookShipmentAdmin(orderId, adminId, { weightGrams, dimensions } = {}) {
     const order = await loadStandardOrder(orderId);
     if (order.shipment?.awb) throw new ValidationError('A shipment is already booked for this order');
     if (!BOOKABLE_STATUSES.includes(order.orderStatus) || !canExposeOrderToSeller(order)) {
         throw new ValidationError(`A shipment cannot be booked for an order that is '${order.orderStatus}'`);
     }
-    return bookOrderShipment(order, { byRole: 'ADMIN', byId: adminId, weightGrams });
+    return bookOrderShipment(order, { byRole: 'ADMIN', byId: adminId, weightGrams, dimensions });
 }
 
 /**

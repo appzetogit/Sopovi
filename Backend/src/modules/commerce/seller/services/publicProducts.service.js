@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { Product } from '../../admin/models/product.model.js';
 import { Category } from '../../admin/models/category.model.js';
 import { Seller } from '../models/seller.model.js';
+import { loadPriceCharges, withFinalPrices } from '../../shared/finalPrice.js';
 import { getProductDisplayOtherPrice, getProductDisplayPrice, serializeProductVariants } from '../../admin/services/productVariant.service.js';
 import { restoreExpiredProductAvailability } from './productAvailability.service.js';
 import {
@@ -133,16 +134,19 @@ export async function listPublicProducts(query = {}) {
         }
     }
 
-    const list = await Product.find(productFilter)
-        .sort({ createdAt: -1 })
-        .limit(limit)
-        .lean();
+    const [list, charges] = await Promise.all([
+        Product.find(productFilter)
+            .sort({ createdAt: -1 })
+            .limit(limit)
+            .lean(),
+        loadPriceCharges(),
+    ]);
 
     const products = list
         .map((product) => {
         const seller = sellerMap.get(String(product.sellerId));
         const price = getProductDisplayPrice(product);
-        return {
+        return withFinalPrices({
             id: product._id,
             _id: product._id,
             sellerId: product.sellerId,
@@ -178,7 +182,7 @@ export async function listPublicProducts(query = {}) {
             isAvailable: product.isAvailable !== false,
             preparationTime: product.preparationTime || '',
             approvalStatus: product.approvalStatus || 'approved'
-        };
+        }, product.gstRate, charges);
     })
         .filter((product) => product.isAvailable !== false)
         .slice(0, limit);
@@ -246,7 +250,7 @@ export async function getPublicProduct(productId, query = {}) {
     });
 
     return {
-        product: {
+        product: withFinalPrices({
             _id: product._id,
             name: product.name,
             description: product.description || '',
@@ -269,7 +273,7 @@ export async function getPublicProduct(productId, query = {}) {
             tags: product.tags || [],
             variants,
             options,
-        },
+        }, product.gstRate, await loadPriceCharges()),
         seller: { ...seller, channels: serializeSellerChannels(seller), isAcceptingOrders: seller.isAcceptingOrders !== false },
     };
 }

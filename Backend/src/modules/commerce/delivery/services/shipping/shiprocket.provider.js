@@ -102,19 +102,42 @@ export class ShiprocketProvider extends ShippingProvider {
         };
     }
 
-    async couriersFor(originPincode, destPincode, weightGrams) {
+    /** Resolves parcel box dimensions (cm), accepting `breadth` or `width` with 20x15x10 fallback. */
+    resolveDimensions(dimensions) {
+        const dim = (v, fallback) => {
+            const n = Number(v);
+            return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : fallback;
+        };
+        return {
+            length: dim(dimensions?.length, 20),
+            breadth: dim(dimensions?.breadth ?? dimensions?.width, 15),
+            height: dim(dimensions?.height, 10),
+        };
+    }
+
+    isCodFlag(cod) {
+        return cod === true || cod === 1 || cod === '1' || String(cod ?? '').toLowerCase() === 'true';
+    }
+
+    async couriersFor(originPincode, destPincode, weightGrams, { cod = false, dimensions } = {}) {
         const q = new URLSearchParams({
             pickup_postcode: String(originPincode || this.pickupPincode || ''),
             delivery_postcode: String(destPincode || ''),
             weight: String(kg(weightGrams)),
-            cod: '0',
+            cod: this.isCodFlag(cod) ? '1' : '0',
         });
+        if (dimensions) {
+            const dims = this.resolveDimensions(dimensions);
+            q.set('length', String(dims.length));
+            q.set('breadth', String(dims.breadth));
+            q.set('height', String(dims.height));
+        }
         const body = await this.call('GET', `/courier/serviceability/?${q}`);
         return body?.data?.available_courier_companies || [];
     }
 
-    async checkServiceability(pincode, weightGrams = 500, originPincode) {
-        const list = await this.couriersFor(originPincode, pincode, weightGrams);
+    async checkServiceability(pincode, weightGrams = 500, originPincode, { cod = false, dimensions } = {}) {
+        const list = await this.couriersFor(originPincode, pincode, weightGrams, { cod, dimensions });
         return {
             serviceable: list.length > 0,
             estimatedDays: list.length ? Math.min(...list.map((c) => Number(c.estimated_delivery_days) || 99)) : 0,
@@ -122,8 +145,9 @@ export class ShiprocketProvider extends ShippingProvider {
         };
     }
 
-    async calculateRate({ originPincode, destPincode, weightGrams = 500 }) {
-        const list = await this.couriersFor(originPincode, destPincode, weightGrams);
+    async calculateRate({ originPincode, destPincode, weightGrams = 500, cod = false, paymentMethod, dimensions } = {}) {
+        const isCod = this.isCodFlag(cod) || /^(cod|cash_on_delivery)$/i.test(String(paymentMethod || '').trim());
+        const list = await this.couriersFor(originPincode, destPincode, weightGrams, { cod: isCod, dimensions });
         if (!list.length) throw new Error('No courier serves this pincode');
         const cheapest = list.reduce((a, b) => (Number(b.rate) < Number(a.rate) ? b : a));
         return { rate: Number(cheapest.rate), currency: 'INR', courierName: cheapest.courier_name };
@@ -197,9 +221,7 @@ export class ShiprocketProvider extends ShippingProvider {
             payment_method: isCod ? 'COD' : 'Prepaid',
             // Shiprocket does no sums: this is what it collects on a COD parcel.
             sub_total: isCod ? cod : total,
-            length: 20,
-            breadth: 15,
-            height: 10,
+            ...this.resolveDimensions(o.dimensions),
             weight: kg(o.weightGrams),
         });
         const shipmentId = created.shipment_id;
@@ -271,9 +293,7 @@ export class ShiprocketProvider extends ShippingProvider {
             order_items: items,
             payment_method: 'Prepaid',
             sub_total: Number(r.subTotal) || items.reduce((s, i) => s + i.selling_price * i.units, 0),
-            length: 20,
-            breadth: 15,
-            height: 10,
+            ...this.resolveDimensions(r.dimensions),
             weight: kg(r.weightGrams),
         });
         const shipmentId = created.shipment_id;

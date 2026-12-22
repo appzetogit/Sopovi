@@ -50,6 +50,7 @@ export default function Shipments() {
   const [meta, setMeta] = useState({ total: 0, totalPages: 1 })
   const [loading, setLoading] = useState(true)
   const [selected, setSelected] = useState(null)
+  const [bookingTarget, setBookingTarget] = useState(null)
   const [busy, setBusy] = useState("")
 
   const load = useCallback(() => {
@@ -68,11 +69,13 @@ export default function Shipments() {
 
   useEffect(() => { load() }, [load])
 
-  const book = async (row) => {
+  const book = async (row, payload = {}) => {
     setBusy(row._id)
     try {
-      const res = await adminAPI.bookShipmentAdmin(row._id)
+      const res = await adminAPI.bookShipmentAdmin(row._id, payload)
       toast.success(`Booked: AWB ${res?.data?.data?.shipment?.awb || ""}`)
+      setBookingTarget(null)
+      if (selected?._id === row._id) setSelected(null)
       await load()
     } catch (e) {
       toast.error(errorMessage(e, "Could not book the shipment"))
@@ -159,7 +162,7 @@ export default function Shipments() {
                 </td>
                 <td className="px-3 py-2 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                   {r.canBook && (
-                    <button type="button" disabled={busy === r._id} onClick={() => book(r)} className="px-2 py-1 rounded-md bg-blue-600 text-white text-xs disabled:opacity-60">Book</button>
+                    <button type="button" disabled={busy === r._id} onClick={() => setBookingTarget(r)} className="px-2 py-1 rounded-md bg-blue-600 text-white text-xs disabled:opacity-60">Book</button>
                   )}
                   {r.canCancel && (
                     <button type="button" disabled={busy === r._id} onClick={() => cancel(r)} className="ml-2 px-2 py-1 rounded-md border border-red-300 text-red-600 text-xs disabled:opacity-60">Cancel</button>
@@ -182,9 +185,18 @@ export default function Shipments() {
           row={selected}
           busy={busy === selected._id}
           onClose={() => setSelected(null)}
-          onBook={() => book(selected).then(() => setSelected(null))}
+          onBook={() => setBookingTarget(selected)}
           onCancel={() => cancel(selected)}
           onChanged={load}
+        />
+      )}
+
+      {bookingTarget && (
+        <BookShipmentModal
+          row={bookingTarget}
+          busy={busy === bookingTarget._id}
+          onClose={() => !busy && setBookingTarget(null)}
+          onConfirm={(payload) => book(bookingTarget, payload)}
         />
       )}
     </div>
@@ -273,6 +285,134 @@ function ShipmentDrawer({ row, busy, onClose, onBook, onCancel, onChanged }) {
           </section>
         )}
       </aside>
+    </div>
+  )
+}
+
+function BookShipmentModal({ row, busy, onClose, onConfirm }) {
+  const [weightGrams, setWeightGrams] = useState("")
+  const [length, setLength] = useState("")
+  const [breadth, setBreadth] = useState("")
+  const [height, setHeight] = useState("")
+
+  const submit = (e) => {
+    e.preventDefault()
+    const payload = {}
+    if (String(weightGrams).trim() !== "") {
+      const g = Math.round(Number(weightGrams))
+      if (!Number.isFinite(g) || g < 50 || g > 50000) {
+        toast.error("Parcel weight must be between 50 g and 50,000 g")
+        return
+      }
+      payload.weightGrams = g
+    }
+    const dimStrings = [length, breadth, height].map((v) => String(v).trim())
+    const anyDim = dimStrings.some(Boolean)
+    if (anyDim) {
+      if (!dimStrings.every(Boolean)) {
+        toast.error("Enter all three box dimensions (length, breadth, height) in cm")
+        return
+      }
+      const [l, b, h] = dimStrings.map(Number)
+      if ([l, b, h].some((n) => !Number.isFinite(n) || n < 0.5 || n > 300)) {
+        toast.error("Each box dimension must be between 0.5 cm and 300 cm")
+        return
+      }
+      payload.dimensions = { length: l, breadth: b, height: h }
+    }
+    onConfirm(payload)
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+      <form
+        onSubmit={submit}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md rounded-xl bg-white shadow-xl border border-slate-200 p-5 space-y-4"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">Book Shipment · #{row.orderId}</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {row.customer?.name || "Customer"} · {row.destination?.city} {row.destination?.pincode} · {String(row.paymentMethod || "").toUpperCase()}
+            </p>
+          </div>
+          <button type="button" onClick={onClose} disabled={busy} aria-label="Close" className="text-slate-400 hover:text-slate-700">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <label className="block space-y-1">
+          <span className="text-sm font-medium text-slate-700">Parcel Weight (grams)</span>
+          <input
+            type="number"
+            min="50"
+            max="50000"
+            step="1"
+            value={weightGrams}
+            onChange={(e) => setWeightGrams(e.target.value)}
+            placeholder="Auto from product / pack size (default 500 g)"
+            className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+          />
+          <span className="block text-xs text-slate-500">Leave blank to use product weight, pack size, or 500 g per item.</span>
+        </label>
+
+        <div className="space-y-1.5">
+          <span className="block text-sm font-medium text-slate-700">Box Dimensions (cm, optional)</span>
+          <div className="grid grid-cols-3 gap-2">
+            <label className="block">
+              <span className="block text-xs text-slate-500 mb-1">Length</span>
+              <input
+                type="number"
+                min="0.5"
+                max="300"
+                step="0.1"
+                value={length}
+                onChange={(e) => setLength(e.target.value)}
+                placeholder="20"
+                className="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-sm"
+              />
+            </label>
+            <label className="block">
+              <span className="block text-xs text-slate-500 mb-1">Breadth</span>
+              <input
+                type="number"
+                min="0.5"
+                max="300"
+                step="0.1"
+                value={breadth}
+                onChange={(e) => setBreadth(e.target.value)}
+                placeholder="15"
+                className="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-sm"
+              />
+            </label>
+            <label className="block">
+              <span className="block text-xs text-slate-500 mb-1">Height</span>
+              <input
+                type="number"
+                min="0.5"
+                max="300"
+                step="0.1"
+                value={height}
+                onChange={(e) => setHeight(e.target.value)}
+                placeholder="10"
+                className="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-sm"
+              />
+            </label>
+          </div>
+          <span className="block text-xs text-slate-500">Leave blank to use product dimensions or default 20 × 15 × 10 cm.</span>
+        </div>
+
+        <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" onClick={onClose} disabled={busy} className="px-3.5 py-2 rounded-lg border border-slate-300 text-sm text-slate-700 disabled:opacity-50">
+            Cancel
+          </button>
+          <button type="submit" disabled={busy} className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium inline-flex items-center gap-2 disabled:opacity-60">
+            {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+            Confirm Booking
+          </button>
+        </div>
+      </form>
     </div>
   )
 }

@@ -185,12 +185,16 @@ function FeatureSettingsRouteGuard() {
   return <FeatureSettings />;
 }
 
-function SuperPowersRouteGuard({ children }) {
+function OwnerOnlyRouteGuard({ children }) {
   const adminUser = getCurrentUser("admin");
   if (!canAccessSuperPowers(adminUser)) {
     return <PanelRedirect />;
   }
   return children;
+}
+
+function SuperPowersRouteGuard({ children }) {
+  return <OwnerOnlyRouteGuard>{children}</OwnerOnlyRouteGuard>;
 }
 
 function UnregisteredSellersRouteGuard() {
@@ -361,7 +365,7 @@ export default function AdminRouter() {
             <Route path="first-order-claims" element={<FirstOrderClaims />} />
             <Route path="push-campaigns" element={<PushCampaigns />} />
             <Route path="shipments" element={<Shipments />} />
-            <Route path="courier-settings" element={<CourierSettings />} />
+            <Route path="courier-settings" element={<OwnerOnlyRouteGuard><CourierSettings /></OwnerOnlyRouteGuard>} />
             <Route path="shipments/ndr" element={<NdrQueue />} />
             <Route path="shipments/rto" element={<RtoQueue />} />
             <Route path="cod-remittances" element={<CodRemittances />} />

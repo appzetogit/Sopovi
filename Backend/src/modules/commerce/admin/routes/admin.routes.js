@@ -413,7 +413,16 @@ router.delete('/feedback-experiences/:id', feedbackExperienceController.deleteFe
 
 // ----- Fee Settings -----
 router.get('/fee-settings', adminController.getFeeSettings);
-router.put('/fee-settings', adminController.createOrUpdateFeeSettings);
+// Storefront prices include GST and the platform fee (finalPrice), so cached lists must go.
+router.put('/fee-settings', (_req, res, next) => {
+    res.on('finish', () => {
+        if (res.statusCode >= 400) return;
+        for (const prefix of ['seller_menu', 'public_products', 'public_product', 'product_recommendations', 'search_products']) {
+            void invalidateCache(`${prefix}:*`).catch(() => {});
+        }
+    });
+    next();
+}, adminController.createOrUpdateFeeSettings);
 
 // ----- Driver Registration Fields (dynamic form builder) -----
 router.get('/driver-registration-fields', driverRegField.listFieldsController);
@@ -581,6 +590,14 @@ router.get(
 );
 router.get('/orders/awaiting-store', orderController.listOrdersAwaitingStoreController);
 router.get('/orders/:orderId', orderController.getOrderByIdAdminController);
+// Seller's tax invoice + shipping label: view, PDF, or generate it for the seller.
+router.get('/orders/:orderId/invoice', orderController.getInvoiceAdminController);
+router.get('/orders/:orderId/invoice/pdf', orderController.getInvoicePdfAdminController);
+router.post('/orders/:orderId/invoice', orderController.generateInvoiceAdminController);
+// All invoices of the orders placed on one day.
+router.get('/orders/invoices/day', orderController.getDayInvoiceSummaryAdminController);
+router.get('/orders/invoices/day/pdf', orderController.getDayInvoicesPdfAdminController);
+router.post('/orders/invoices/day/generate', orderController.generateDayInvoicesAdminController);
 router.patch('/orders/:orderId/accept', orderController.acceptOrderAdminController);
 router.patch('/orders/:orderId/reject', orderController.rejectOrderAdminController);
 router.patch(

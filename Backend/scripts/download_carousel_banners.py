@@ -2,6 +2,8 @@ import os
 import urllib.request
 from PIL import Image, ImageEnhance
 
+import utils.transport
+import utils.session
 OUT_DIR = "/var/www/warehouses-uploads/quick/fashion/banners"
 os.makedirs(OUT_DIR, exist_ok=True)
 

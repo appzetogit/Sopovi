@@ -1055,7 +1055,11 @@ export const changeAdminPassword = async (
   return { success: true };
 };
 
-/** Admin forgot password: request OTP. Only accepts email that is registered as admin. */
+/**
+ * Admin forgot password: request OTP. Only accepts email that is registered as admin.
+ * Always a random code, whatever USE_DEFAULT_OTP says: a fixed one would let
+ * anyone who knows an admin's email take over the account.
+ */
 export const requestAdminForgotPasswordOtp = async (email) => {
   const normalizedEmail = String(email || "")
     .trim()
@@ -1069,9 +1073,7 @@ export const requestAdminForgotPasswordOtp = async (email) => {
     throw new AuthError("This email is not registered as an admin account.");
   }
 
-  const otp = config.useDefaultOtp
-    ? "123456"
-    : String(crypto.randomInt(100000, 999999));
+  const otp = String(crypto.randomInt(100000, 1000000));
   const ttlMs = (config.otpExpiryMinutes || 10) * 60 * 1000;
   const expiresAt = new Date(Date.now() + ttlMs);
 
@@ -1081,14 +1083,15 @@ export const requestAdminForgotPasswordOtp = async (email) => {
     { upsert: true, new: true },
   );
 
-  if (config.useDefaultOtp) {
-    logger.info(`Admin reset OTP for ${normalizedEmail}: ${otp}`);
-  }
-
   const sent = await sendAdminResetOtpEmail(normalizedEmail, otp);
-  if (!sent && !config.useDefaultOtp) {
+  if (!sent) {
     logger.warn(
       `Admin OTP not sent by email to ${normalizedEmail}; check SMTP config.`,
+    );
+    // Nobody can have this code, so do not leave it open to guessing.
+    await AdminResetOtp.deleteOne({ email: normalizedEmail });
+    throw new ValidationError(
+      "The code could not be emailed. Ask the site owner or support to reset your password.",
     );
   }
 

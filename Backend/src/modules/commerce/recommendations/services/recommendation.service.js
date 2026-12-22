@@ -1,3 +1,4 @@
+import { finalPriceOf, loadPriceCharges } from '../../shared/finalPrice.js';
 import mongoose from 'mongoose';
 import { Order } from '../../orders/models/order.model.js';
 import { Product } from '../../admin/models/product.model.js';
@@ -72,22 +73,23 @@ export async function buildCoPurchaseRecommendations({ days = 90, now = new Date
 
 /* ------------------------------------------------------------------ reads */
 
-const CARD_FIELDS = '_id sellerId name brand packSize image images price mrp categoryId categoryName rating totalRatings isAvailable availableIn channels variants';
+const CARD_FIELDS = '_id sellerId name brand packSize image images price otherPrice mrp categoryId categoryName rating totalRatings isAvailable availableIn channels variants gstRate';
 
 const lowestPrice = (p) => {
     const active = (p.variants || []).filter((v) => v.isActive !== false && Number.isFinite(Number(v.price)));
     return active.length ? Math.min(...active.map((v) => Number(v.price))) : Number(p.price) || 0;
 };
 
-const toCard = (p, channel) => ({
+const toCard = (p, channel, charges) => ({
     _id: p._id,
     name: p.name,
     brand: p.brand || '',
     packSize: p.packSize || '',
     image: p.image || p.images?.[0] || '',
     price: p.price,
-    mrp: p.mrp || p.price,
+    mrp: p.mrp || p.otherPrice || p.price,
     displayPrice: lowestPrice(p),
+    finalPrice: finalPriceOf(lowestPrice(p), p.gstRate, charges),
     rating: p.rating || 0,
     sellerId: p.sellerId,
     categoryId: p.categoryId || null,
@@ -120,10 +122,11 @@ async function frequentlyBought(product, mode, limit) {
     if (!score.size) return [];
     const ids = [...score.keys()].map((id) => new mongoose.Types.ObjectId(id));
     const products = await Product.find({ _id: { $in: ids }, ...(await buyableFilter(mode)) }).select(CARD_FIELDS).lean();
+    const charges = await loadPriceCharges();
     return products
         .sort((a, b) => score.get(String(b._id)) - score.get(String(a._id)))
         .slice(0, limit)
-        .map((p) => ({ ...toCard(p, channel), score: score.get(String(p._id)) }));
+        .map((p) => ({ ...toCard(p, channel, charges), score: score.get(String(p._id)) }));
 }
 
 const attributePairs = (p) => new Set((p.variants || [])
@@ -154,7 +157,8 @@ async function similar(product, mode, limit) {
         return { p, score: overlap * 2 + sameBrand + closeness + Math.min(p.rating || 0, 5) * 0.1 };
     });
     ranked.sort((a, b) => b.score - a.score || String(a.p._id).localeCompare(String(b.p._id)));
-    return ranked.slice(0, limit).map(({ p, score }) => ({ ...toCard(p, channel), score: Math.round(score * 100) / 100 }));
+    const charges = await loadPriceCharges();
+    return ranked.slice(0, limit).map(({ p, score }) => ({ ...toCard(p, channel, charges), score: Math.round(score * 100) / 100 }));
 }
 
 export const RECOMMENDATION_TYPES = ['frequently_bought', 'similar'];

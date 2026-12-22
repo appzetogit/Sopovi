@@ -5,6 +5,7 @@
  */
 import { useNavigate } from "react-router-dom"
 import { toast } from "sonner"
+import { comparePrice } from "@store/utils/finalPrice"
 import { useCart } from "@store/context/CartContext"
 import { useStoreMode } from "@store/context/StoreModeContext"
 import { API_BASE_URL } from "@store/api/config"
@@ -49,7 +50,7 @@ export function useDesktopAddToCart() {
       variantId: null,
       variantName: "",
       variantPrice: product.displayPrice ?? product.price,
-      otherPrice: product.mrp,
+      otherPrice: comparePrice(product),
       image: firstImage(product),
       seller: sellerName,
       sellerName,

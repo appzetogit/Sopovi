@@ -11,6 +11,7 @@ import OrdersTable from "@store/components/admin/orders/OrdersTable"
 import FilterPanel from "@store/components/admin/orders/FilterPanel"
 import ViewOrderDialog from "@store/components/admin/orders/ViewOrderDialog"
 import SettingsDialog from "@store/components/admin/orders/SettingsDialog"
+import DayInvoicesDialog from "@store/components/admin/orders/DayInvoicesDialog"
 import RefundModal from "@store/components/admin/orders/RefundModal"
 import { useOrdersManagement } from "@store/components/admin/orders/useOrdersManagement"
 import { Loader2 } from "lucide-react"
@@ -76,6 +77,7 @@ export default function OrdersPage({ statusKey = "all" }) {
   const [processingActionOrderId, setProcessingActionOrderId] = useState(null)
   const [deletingOrderId, setDeletingOrderId] = useState(null)
   const [refundModalOpen, setRefundModalOpen] = useState(false)
+  const [dayInvoicesOpen, setDayInvoicesOpen] = useState(false)
   const [selectedOrderForRefund, setSelectedOrderForRefund] = useState(null)
   const showLoadingSkeleton = useDelayedLoading(isInitialLoading, { delay: 120, minDuration: 360 })
   const seenOrderIdsRef = useRef(new Set())
@@ -1340,7 +1342,9 @@ export default function OrdersPage({ statusKey = "all" }) {
         activeFiltersCount={activeFiltersCount}
         onExport={handleExport}
         onSettingsClick={() => setIsSettingsOpen(true)}
+        onInvoicesClick={() => setDayInvoicesOpen(true)}
       />
+      <DayInvoicesDialog isOpen={dayInvoicesOpen} onOpenChange={setDayInvoicesOpen} />
       <FilterPanel
         isOpen={isFilterOpen}
         onClose={() => setIsFilterOpen(false)}

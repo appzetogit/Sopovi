@@ -1,3 +1,4 @@
+import { shownPrice } from "@store/utils/finalPrice"
 import { useStoreMode } from "@store/context/StoreModeContext"
 import { useState, useMemo, useRef, useEffect, useCallback } from "react"
 import { useSearchParams, Link, useNavigate } from "react-router-dom"
@@ -391,7 +392,7 @@ export default function ProfessionalSearch() {
                       <div className="text-sm font-semibold text-slate-900 dark:text-white line-clamp-2">{p.name}</div>
                       {p.packSize && <div className="text-[11px] text-slate-500">{p.packSize}</div>}
                       <div className="text-sm font-bold text-slate-900 dark:text-white mt-1">
-                        {p.variants?.length ? "From " : ""}₹{p.displayPrice ?? p.price}
+                        {p.variants?.length ? "From " : ""}₹{shownPrice(p)}
                       </div>
                     </Link>
                   ))}

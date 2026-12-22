@@ -109,6 +109,8 @@ export const resolveAccessFromRequest = (path = '', method = '') => {
 
     // Refunds and returns are their own permission, apart from orders.
     if (/^\/orders\/[^/]+\/refund$/.test(path)) return at('refunds', viewOr('approve'));
+    if (/^\/orders\/[^/]+\/invoice$/.test(path) && !isGet) return at('order_management', 'edit');
+    if (path === '/orders/invoices/day/generate') return at('order_management', 'edit');
     if (path.startsWith('/returns')) return at('refunds', DECISION.test(path) || /\/receive$/.test(path) ? viewOr('approve') : byMethod);
     if (path.startsWith('/orders') || path.startsWith('/order-detect-delivery')) return at('order_management');
     if (path.startsWith('/shipments') || path.startsWith('/checkouts')) return at('order_management');
@@ -134,11 +136,14 @@ export const resolveAccessFromRequest = (path = '', method = '') => {
     if (path.startsWith('/analytics') || path.startsWith('/sidebar-badges') || path.startsWith('/dashboard-stats')) return at('dashboard');
     if (path.startsWith('/pages-social-media')) return at('pages_social_media');
 
+    // Owner-only courier credentials & provider selection.
+    if (path.startsWith('/shipping-settings')) return at(SUPER_ADMIN_ONLY);
+
     // Global settings: owner only.
     if (
         path === '/ai' || path.startsWith('/ai/') ||
         path.startsWith('/feature-settings') || path.startsWith('/business-settings') ||
-        path.startsWith('/power-scanning') || path.startsWith('/shipping-settings') ||
+        path.startsWith('/power-scanning') ||
         path.startsWith('/notifications')
     ) return at('system_settings');
 

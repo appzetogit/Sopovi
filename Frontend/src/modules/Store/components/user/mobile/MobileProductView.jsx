@@ -34,6 +34,7 @@ export default function MobileProductView({
   isValueEnabled,
   allImages = [],
   displayPrice,
+  priceNote = "",
   displayMrp,
   discountPercent,
   onAddToCart,
@@ -176,7 +177,7 @@ export default function MobileProductView({
             ) : null}
             {discountPercent > 0 ? <span className="text-[14px] font-bold text-[#1E9E48]">{discountPercent}% OFF</span> : null}
           </p>
-          <p className="text-[12px] text-gray-500">Inclusive of all taxes</p>
+          {priceNote ? <p className="text-[12px] text-gray-500">{priceNote}</p> : null}
         </div>
 
         {/* Delivery */}

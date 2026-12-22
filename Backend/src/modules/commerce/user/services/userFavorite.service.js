@@ -1,3 +1,4 @@
+import { loadPriceCharges, withFinalPrices } from '../../shared/finalPrice.js';
 import mongoose from 'mongoose';
 import { ValidationError } from '../../../../core/auth/errors.js';
 import { UserFavorite } from '../models/userFavorite.model.js';
@@ -54,11 +55,13 @@ export const getUserFavorites = async (userId) => {
                   approvalStatus: 'approved'
               })
                   .select(
-                      'name description price otherPrice image images foodType sellerId rating totalRatings isAvailable variants'
+                      'name description price otherPrice image images foodType sellerId rating totalRatings isAvailable variants mrp gstRate'
                   )
                   .lean()
             : []
     ]);
+
+    const charges = await loadPriceCharges();
 
     // Preserve the newest-first order the ids came back in; $in does not guarantee it.
     const byId = (list) => new Map(list.map((d) => [String(d._id), d]));
@@ -70,6 +73,7 @@ export const getUserFavorites = async (userId) => {
         productIds,
         sellers: sellerIds.map((id) => sellerMap.get(id)).filter(Boolean),
         products: productIds.map((id) => productMap.get(id)).filter(Boolean)
+            .map((p) => withFinalPrices(p, p.gstRate, charges))
     };
 };
 

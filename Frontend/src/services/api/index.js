@@ -29,7 +29,8 @@ export const searchAPI = {
    * the filter sheet's counts.
    */
   searchProducts: ({ attrs = {}, ...params } = {}) => {
-    const query = { ...params };
+    // Price filters, sorting and ranges work on the final prices the storefront shows.
+    const query = { finalPrices: 1, ...params };
     for (const [name, values] of Object.entries(attrs)) {
       const list = (Array.isArray(values) ? values : [values]).filter(Boolean);
       if (list.length) query[`attr[${name}]`] = list.join(",");
@@ -956,6 +957,21 @@ export const adminAPI = {
     apiClient.get(`/admin/orders/${String(orderId)}`, {
       contextModule: "admin",
     }),
+  /** Seller's tax invoice + shipping label for an order (404 INVOICE_NOT_GENERATED until made). */
+  getOrderInvoice: (orderId) =>
+    apiClient.get(`/admin/orders/${String(orderId)}/invoice`, { contextModule: "admin" }),
+  getOrderInvoicePdf: (orderId) =>
+    apiClient.get(`/admin/orders/${String(orderId)}/invoice/pdf`, { responseType: "blob", contextModule: "admin" }),
+  /** A day's invoices ({ date: YYYY-MM-DD, fulfilmentMode? }): counts, make the missing ones, one PDF part. */
+  getDayInvoiceSummary: (params) =>
+    apiClient.get("/admin/orders/invoices/day", { params, contextModule: "admin" }),
+  generateDayInvoices: (body) =>
+    apiClient.post("/admin/orders/invoices/day/generate", body, { timeout: 180000, contextModule: "admin" }),
+  getDayInvoicesPdf: (params) =>
+    apiClient.get("/admin/orders/invoices/day/pdf", { params, responseType: "blob", timeout: 180000, contextModule: "admin" }),
+  /** Makes the invoice for the seller (seller's numbering); returns the existing one if made. */
+  generateOrderInvoice: (orderId) =>
+    apiClient.post(`/admin/orders/${String(orderId)}/invoice`, {}, { contextModule: "admin" }),
   acceptOrder: (orderId) =>
     apiClient.patch(`/admin/orders/${String(orderId)}/accept`, {}, {
       contextModule: "admin",
@@ -1051,8 +1067,8 @@ export const adminAPI = {
     apiClient.get("/admin/shipments", { params, contextModule: "admin" }),
   trackShipmentAdmin: (orderId) =>
     apiClient.get(`/admin/shipments/${String(orderId)}/tracking`, { contextModule: "admin" }),
-  bookShipmentAdmin: (orderId) =>
-    apiClient.post(`/admin/shipments/${String(orderId)}/book`, {}, { contextModule: "admin" }),
+  bookShipmentAdmin: (orderId, body = {}) =>
+    apiClient.post(`/admin/shipments/${String(orderId)}/book`, body, { contextModule: "admin" }),
   cancelShipmentAdmin: (orderId, reason = "") =>
     apiClient.post(`/admin/shipments/${String(orderId)}/cancel`, { reason }, { contextModule: "admin" }),
   /** NDR queue (failed delivery attempts); params.state: pending | actioned | all. */
@@ -1864,13 +1880,27 @@ export const sellerAPI = {
   acceptOrder: (orderId, _prepTimeMins = null) =>
     sellerAPI.updateOrderStatus(orderId, { orderStatus: "preparing" }),
   /**
+   * Accept a Shop (courier) order. The server takes these one step at a time:
+   * created -> confirmed (accepted, the customer is told) -> preparing.
+   * `currentStatus` is the server's own status, so an order support already
+   * accepted, or one whose second step failed, carries on from where it is.
+   */
+  acceptShopOrder: async (orderId, currentStatus = "created") => {
+    if (currentStatus === "created") {
+      await sellerAPI.updateOrderStatus(orderId, { orderStatus: "confirmed" });
+    }
+    return sellerAPI.updateOrderStatus(orderId, { orderStatus: "preparing" });
+  },
+  /**
    * Reject/cancel order by seller.
    * Backend orderStatus enum: cancelled_by_seller.
+   * `reasonCode` is required for a Shop order the store has not accepted yet.
    */
-  rejectOrder: (orderId, reason = "") =>
+  rejectOrder: (orderId, reason = "", reasonCode = "") =>
     sellerAPI.updateOrderStatus(orderId, {
       orderStatus: "cancelled_by_seller",
       note: reason,
+      ...(reasonCode ? { reason: reasonCode } : {}),
     }),
   /** Mark order ready (seller handoff). */
   markOrderReady: (orderId) =>
@@ -1878,8 +1908,8 @@ export const sellerAPI = {
       orderStatus: "ready_for_pickup",
     }),
   /** Generate courier shipping label and AWB for standard orders */
-  createOrderShipment: (orderId) =>
-    apiClient.post(`/seller/orders/${String(orderId)}/shipment`, {}, {
+  createOrderShipment: (orderId, body = {}) =>
+    apiClient.post(`/seller/orders/${String(orderId)}/shipment`, body, {
       contextModule: "seller",
     }),
   /** Track courier shipment events */

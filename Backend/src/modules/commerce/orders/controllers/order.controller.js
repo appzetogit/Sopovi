@@ -221,7 +221,10 @@ export async function createOrderShipmentSellerController(req, res, next) {
     try {
         const sellerId = req.user?.userId;
         const orderId = req.params.orderId;
-        const result = await orderService.createOrderShipmentSeller(orderId, sellerId, { weightGrams: req.body?.weightGrams });
+        const result = await orderService.createOrderShipmentSeller(orderId, sellerId, {
+            weightGrams: req.body?.weightGrams,
+            dimensions: req.body?.dimensions,
+        });
         return sendResponse(res, 200, 'Shipment created successfully', result);
     } catch (err) {
         next(err);
@@ -558,19 +561,89 @@ export async function getInvoiceSellerController(req, res, next) {
     }
 }
 
+async function sendInvoicePdf(req, res, invoice) {
+    const { renderInvoicePdf } = await import('../services/orderInvoicePdf.js');
+    return sendPdf(req, res, await renderInvoicePdf(invoice), `invoice-${invoice.invoiceNumber}-${invoice.orderNumber}.pdf`);
+}
+
+function sendPdf(req, res, pdf, fileName) {
+    const name = fileName.replace(/[^A-Za-z0-9._-]/g, '_');
+    const disposition = String(req.query.download || '') === '1' ? 'attachment' : 'inline';
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `${disposition}; filename="${name}"`);
+    res.setHeader('Content-Length', pdf.length);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.status(200).end(pdf);
+}
+
 export async function getInvoicePdfSellerController(req, res, next) {
     try {
         const { getSellerInvoice } = await import('../services/orderInvoice.service.js');
-        const { renderInvoicePdf } = await import('../services/orderInvoicePdf.js');
         const invoice = await getSellerInvoice(req.params.orderId, req.user?.userId, { countDownload: true });
-        const pdf = await renderInvoicePdf(invoice);
-        const name = `invoice-${invoice.invoiceNumber}-${invoice.orderNumber}.pdf`.replace(/[^A-Za-z0-9._-]/g, '_');
-        const disposition = String(req.query.download || '') === '1' ? 'attachment' : 'inline';
-        res.setHeader('Content-Type', 'application/pdf');
-        res.setHeader('Content-Disposition', `${disposition}; filename="${name}"`);
-        res.setHeader('Content-Length', pdf.length);
-        res.setHeader('Cache-Control', 'private, no-store');
-        return res.status(200).end(pdf);
+        return await sendInvoicePdf(req, res, invoice);
+    } catch (err) {
+        next(err);
+    }
+}
+
+// ----- Admin: the same invoice on any order -----
+export async function getInvoiceAdminController(req, res, next) {
+    try {
+        const { getAdminInvoice } = await import('../services/orderInvoice.service.js');
+        const invoice = await getAdminInvoice(req.params.orderId);
+        return sendResponse(res, 200, 'Invoice retrieved', { invoice });
+    } catch (err) {
+        next(err);
+    }
+}
+
+export async function getInvoicePdfAdminController(req, res, next) {
+    try {
+        const { getAdminInvoice } = await import('../services/orderInvoice.service.js');
+        // Admin views are not counted as the seller's downloads.
+        const invoice = await getAdminInvoice(req.params.orderId);
+        return await sendInvoicePdf(req, res, invoice);
+    } catch (err) {
+        next(err);
+    }
+}
+
+// A whole day's invoices (orders placed that day, IST).
+export async function getDayInvoiceSummaryAdminController(req, res, next) {
+    try {
+        const { getDayInvoiceSummary } = await import('../services/orderInvoice.service.js');
+        return sendResponse(res, 200, 'Invoice counts retrieved', await getDayInvoiceSummary(req.query));
+    } catch (err) {
+        next(err);
+    }
+}
+
+export async function generateDayInvoicesAdminController(req, res, next) {
+    try {
+        const { generateDayInvoices } = await import('../services/orderInvoice.service.js');
+        return sendResponse(res, 200, 'Invoices generated', await generateDayInvoices(req.body || {}, req.user?.userId));
+    } catch (err) {
+        next(err);
+    }
+}
+
+export async function getDayInvoicesPdfAdminController(req, res, next) {
+    try {
+        const { getDayInvoices } = await import('../services/orderInvoice.service.js');
+        const { renderInvoicesPdf } = await import('../services/orderInvoicePdf.js');
+        const { date, part, invoices } = await getDayInvoices(req.query);
+        const pdf = await renderInvoicesPdf(invoices, { title: `Invoices ${date}` });
+        return sendPdf(req, res, pdf, `invoices-${date}${part > 1 ? `-part-${part}` : ''}.pdf`);
+    } catch (err) {
+        next(err);
+    }
+}
+
+export async function generateInvoiceAdminController(req, res, next) {
+    try {
+        const { generateAdminInvoice } = await import('../services/orderInvoice.service.js');
+        const { invoice, created } = await generateAdminInvoice(req.params.orderId, req.user?.userId);
+        return sendResponse(res, created ? 201 : 200, created ? 'Invoice generated' : 'Invoice already exists', { invoice });
     } catch (err) {
         next(err);
     }

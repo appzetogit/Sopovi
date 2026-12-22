@@ -12,17 +12,28 @@ const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: '2-di
 
 const png = (bcid, text, opts = {}) => bwipjs.toBuffer({ bcid, text: String(text || ' '), scale: 3, includetext: false, ...opts });
 
-/** Returns a Buffer with the PDF. */
-export async function renderInvoicePdf(inv) {
+/** One invoice. Returns a Buffer with the PDF. */
+export const renderInvoicePdf = (inv) => renderInvoicesPdf([inv], { title: `Invoice ${inv.invoiceNumber}`, author: inv.seller.name });
+
+/** Several invoices in one PDF, each starting on its own page. Returns a Buffer. */
+export async function renderInvoicesPdf(invoices, { title = 'Invoices', author } = {}) {
+    const doc = new PDFDocument({ size: 'A4', margin: 28, info: { Title: title, Author: author || 'Sopovi' } });
+    const chunks = [];
+    doc.on('data', (c) => chunks.push(c));
+    const done = new Promise((resolve) => doc.on('end', () => resolve(Buffer.concat(chunks))));
+    for (const [i, inv] of invoices.entries()) {
+        if (i) doc.addPage();
+        await drawInvoice(doc, inv);
+    }
+    doc.end();
+    return done;
+}
+
+async function drawInvoice(doc, inv) {
     const [qr, barcode] = await Promise.all([
         png('qrcode', inv.label.qrValue, { scale: 4 }),
         png('code128', inv.label.barcodeValue, { height: 12 }),
     ]);
-
-    const doc = new PDFDocument({ size: 'A4', margin: 28, info: { Title: `Invoice ${inv.invoiceNumber}`, Author: inv.seller.name || 'Sopovi' } });
-    const chunks = [];
-    doc.on('data', (c) => chunks.push(c));
-    const done = new Promise((resolve) => doc.on('end', () => resolve(Buffer.concat(chunks))));
 
     const L = 28;
     const W = doc.page.width - 56;
@@ -160,7 +171,4 @@ export async function renderInvoicePdf(inv) {
     if (inv.note) { text(`Note: ${inv.note}`, L + 4, y, { size: 8, width: W - 8 }); y += 14; }
     box(L, y, W, 26);
     text(`${inv.footer} Other charges include delivery and packaging where applicable.`, L + 5, y + 5, { size: 7.5, width: W - 10 });
-
-    doc.end();
-    return done;
 }

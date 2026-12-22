@@ -1,3 +1,4 @@
+import { comparePrice, shownPrice } from "@store/utils/finalPrice"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "react-router-dom"
 import { ArrowRight, BadgeCheck, Bike, ChevronRight, Heart, RefreshCw, ShieldCheck, Star, Store, Truck } from "lucide-react"
@@ -351,7 +352,7 @@ export default function MobileHome({ heroBanners = [], products = [], loading = 
   const deals = useMemo(
     () =>
       products
-        .map((p) => ({ p, off: percentOff(p.displayPrice ?? p.price, p.mrp) || 0 }))
+        .map((p) => ({ p, off: percentOff(shownPrice(p), comparePrice(p)) || 0 }))
         .filter((x) => x.off > 0)
         .sort((a, b) => b.off - a.off)
         .map((x) => x.p)

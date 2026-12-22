@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { applyCategoryAttributes, assertSellerMayListInCategory } from '../../admin/services/attribute.service.js';
 import { syncProductAvailability } from '../../orders/services/inventory.service.js';
+import { parseDimensionsInput } from '../../orders/services/shipmentWeight.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 import { Product } from '../../admin/models/product.model.js';
 import { Category } from '../../admin/models/category.model.js';
@@ -155,6 +156,10 @@ const buildCatalogUpdate = (body = {}) => {
             }
             update.weightGrams = grams;
         }
+    }
+    if (body.dimensions !== undefined) {
+        const dims = parseDimensionsInput(body.dimensions, { allowClear: true });
+        if (dims !== undefined) update.dimensions = dims;
     }
     if (body.barcode !== undefined) update.barcode = toStr(body.barcode);
 

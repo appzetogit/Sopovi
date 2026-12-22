@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
-import { startApp, stopApp, tokenFor, call } from './helpers/app.js';
+import { startApp, stopApp, tokenFor, call, callText } from './helpers/app.js';
 
 // Seller tax invoice + shipping label: generated once the order is accepted,
 // one number per seller per financial year that never changes, GST split by
@@ -51,6 +51,11 @@ before(async () => {
     ids.user = new mongoose.Types.ObjectId();
     tokens.seller = tokenFor('SELLER', ids.seller);
     tokens.other = tokenFor('SELLER', ids.other);
+    ids.admin = new mongoose.Types.ObjectId();
+    await mongoose.connection.db.collection('admins').insertOne({
+        _id: ids.admin, name: 'Owner', email: 'owner-invoice@example.com', role: 'ADMIN', adminType: 'super_admin', isActive: true, isDeleted: false,
+    });
+    tokens.admin = tokenFor('ADMIN', ids.admin, { adminType: 'super_admin', sessionEpoch: 0 });
 });
 
 after(() => stopApp());
@@ -156,4 +161,144 @@ test('the PDF is a printable A4 with the invoice number', async () => {
     const { getSellerInvoice } = await import('../src/modules/commerce/orders/services/orderInvoice.service.js');
     await getSellerInvoice(String(o._id), String(ids.seller), { countDownload: true });
     assert.equal((await db.collection('orders').findOne({ _id: o._id })).invoice.downloads, 1);
+});
+
+test('admin sees the seller invoice on any order, gets the PDF, and can generate it', async () => {
+    const o = await order();
+    const none = await call('GET', `/admin/orders/${o._id}/invoice`, as('admin'));
+    assert.equal(none.status, 404);
+    assert.equal(none.body.data.code, 'INVOICE_NOT_GENERATED');
+    assert.equal(none.body.data.canGenerate, true);
+
+    const made = await call('POST', `/admin/orders/${o._id}/invoice`, as('admin'));
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const number = made.body.data.invoice.invoiceNumber;
+    assert.match(number, /^INV2627-\d{5}$/);
+    const saved = (await db.collection('orders').findOne({ _id: o._id })).invoice;
+    assert.equal(saved.generatedByRole, 'admin');
+    assert.equal(String(saved.generatedBy), String(ids.admin));
+
+    // The seller sees the same number; generating again keeps it.
+    assert.equal((await call('GET', `/seller/orders/${o._id}/invoice`, as())).body.data.invoice.invoiceNumber, number);
+    const again = await call('POST', `/admin/orders/${o._id}/invoice`, as('admin'));
+    assert.equal(again.status, 200);
+    assert.equal(again.body.data.invoice.invoiceNumber, number);
+
+    const pdf = await callText('GET', `/admin/orders/${o._id}/invoice/pdf?download=1`, as('admin'));
+    assert.equal(pdf.status, 200);
+    assert.ok(pdf.text.startsWith('%PDF-'));
+    assert.equal((await db.collection('orders').findOne({ _id: o._id })).invoice.downloads, 0, 'admin views are not seller downloads');
+
+    const pending = await order({ orderStatus: 'created' });
+    const early = await call('GET', `/admin/orders/${pending._id}/invoice`, as('admin'));
+    assert.equal(early.body.data.canGenerate, false);
+    assert.equal((await call('POST', `/admin/orders/${pending._id}/invoice`, as('admin'))).body.data.code, 'ORDER_NOT_ACCEPTED');
+    assert.equal((await call('GET', `/admin/orders/${o._id}/invoice`, as('seller'))).status, 403);
+});
+
+test('concurrent invoice generation allocates one number without sequence gaps', async () => {
+    const first = await order();
+    const res1 = await call('POST', `/seller/orders/${first._id}/invoice`, as());
+    assert.equal(res1.status, 201);
+    const seq1 = Number(res1.body.data.invoice.invoiceNumber.slice(-5));
+
+    const raced = await order({ invoice: null });
+    const [rSeller, rAdmin] = await Promise.all([
+        call('POST', `/seller/orders/${raced._id}/invoice`, as()),
+        call('POST', `/admin/orders/${raced._id}/invoice`, as('admin')),
+    ]);
+    assert.deepEqual([rSeller.status, rAdmin.status].sort(), [200, 201]);
+    const racedNum = rSeller.body.data.invoice.invoiceNumber;
+    assert.equal(rAdmin.body.data.invoice.invoiceNumber, racedNum);
+    assert.equal(Number(racedNum.slice(-5)), seq1 + 1);
+
+    const third = await order();
+    const res3 = await call('POST', `/admin/orders/${third._id}/invoice`, as('admin'));
+    assert.equal(res3.status, 201);
+    assert.equal(Number(res3.body.data.invoice.invoiceNumber.slice(-5)), seq1 + 2, 'counter stayed contiguous');
+});
+
+test('sub-admin invoice access matches order_management view vs edit permissions', async () => {
+    const { AdminRole } = await import('../src/core/admin/adminRole.model.js');
+    const makeRoleAdmin = async (slug, permissions) => {
+        const role = await AdminRole.create({
+            slug,
+            name: slug,
+            level: 50,
+            permissions,
+            isBuiltIn: false,
+        });
+        const adminId = new mongoose.Types.ObjectId();
+        await db.collection('admins').insertOne({
+            _id: adminId,
+            name: slug,
+            email: `${slug}@example.com`,
+            role: 'ADMIN',
+            adminType: 'sub_admin',
+            roleId: role._id,
+            isActive: true,
+            isDeleted: false,
+        });
+        return tokenFor('ADMIN', adminId, { adminType: 'sub_admin', sessionEpoch: 0 });
+    };
+
+    const viewTok = await makeRoleAdmin(`inv-view-${Date.now()}`, { order_management: ['view'] });
+    const editTok = await makeRoleAdmin(`inv-edit-${Date.now()}`, { order_management: ['view', 'edit'] });
+    const noneTok = await makeRoleAdmin(`inv-none-${Date.now()}`, { product_management: ['view'] });
+
+    const o = await order();
+    assert.equal((await call('GET', `/admin/orders/${o._id}/invoice`, { as: noneTok })).status, 403);
+    assert.equal((await call('GET', `/admin/orders/${o._id}/invoice/pdf`, { as: noneTok })).status, 403);
+    assert.equal((await call('POST', `/admin/orders/${o._id}/invoice`, { as: noneTok })).status, 403);
+
+    // View-only can inspect state (404 INVOICE_NOT_GENERATED) but cannot generate (403).
+    assert.equal((await call('GET', `/admin/orders/${o._id}/invoice`, { as: viewTok })).status, 404);
+    assert.equal((await call('POST', `/admin/orders/${o._id}/invoice`, { as: viewTok })).status, 403);
+
+    // Edit permission can generate, and view-only can read the generated invoice & PDF.
+    const made = await call('POST', `/admin/orders/${o._id}/invoice`, { as: editTok });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    assert.equal((await call('GET', `/admin/orders/${o._id}/invoice`, { as: viewTok })).status, 200);
+    assert.equal((await callText('GET', `/admin/orders/${o._id}/invoice/pdf`, { as: viewTok })).status, 200);
+});
+
+test('admin takes a whole day of invoices in one PDF, making the missing ones', async () => {
+    // Orders placed on 21 Nov 2026 IST; the day starts at 18:30 UTC on the 20th.
+    const at = (iso, extra = {}) => order({ createdAt: new Date(iso), ...extra });
+    const first = await at('2026-11-20T18:30:00Z');
+    const last = await at('2026-11-21T18:29:59Z', { orderStatus: 'delivered', fulfilmentMode: 'standard' });
+    await at('2026-11-20T18:29:59Z'); // 20 Nov, 23:59:59 IST
+    await at('2026-11-21T18:30:00Z'); // 22 Nov, 00:00 IST
+    await at('2026-11-21T06:00:00Z', { orderStatus: 'created' });
+    await at('2026-11-21T06:00:00Z', { orderStatus: 'cancelled_by_user', invoice: { number: 'INV2627-90001', date: new Date() } });
+    const day = (q = '') => call('GET', `/admin/orders/invoices/day?date=2026-11-21${q}`, as('admin'));
+    const counts = async (q) => { const d = (await day(q)).body.data; return [d.orders, d.ready, d.missing, d.notEligible]; };
+
+    assert.deepEqual(await counts(), [4, 0, 2, 2]);
+    assert.deepEqual(await counts('&fulfilmentMode=standard'), [1, 0, 1, 0]);
+    assert.equal((await call('GET', '/admin/orders/invoices/day/pdf?date=2026-11-21', as('admin'))).status, 404, 'nothing made yet');
+
+    const made = await call('POST', '/admin/orders/invoices/day/generate', { ...as('admin'), body: { date: '2026-11-21' } });
+    assert.equal(made.status, 200, JSON.stringify(made.body));
+    assert.deepEqual([made.body.data.generated, made.body.data.remaining, made.body.data.failed.length], [2, 0, 0]);
+    assert.deepEqual(await counts(), [4, 2, 0, 2]);
+    const number = async (o) => (await db.collection('orders').findOne({ _id: o._id })).invoice.number;
+    assert.ok((await number(first)) < (await number(last)), 'numbers follow the order of the orders');
+
+    // Doing it again makes nothing new.
+    const before = await number(first);
+    assert.equal((await call('POST', '/admin/orders/invoices/day/generate', { ...as('admin'), body: { date: '2026-11-21' } })).body.data.generated, 0);
+    assert.equal(await number(first), before);
+
+    const pages = (pdf) => (pdf.match(/\/Type \/Page\b(?!s)/g) || []).length;
+    const pdf = await callText('GET', '/admin/orders/invoices/day/pdf?date=2026-11-21', as('admin'));
+    assert.equal(pdf.status, 200);
+    assert.ok(pdf.text.startsWith('%PDF-'));
+    assert.equal(pages(pdf.text), 2, 'one page per order, the cancelled one left out');
+    assert.equal(pages((await callText('GET', '/admin/orders/invoices/day/pdf?date=2026-11-21&fulfilmentMode=quick', as('admin'))).text), 1);
+
+    for (const bad of ['', '2026-02-31', '21-12-2026']) {
+        assert.equal((await call('GET', `/admin/orders/invoices/day?date=${bad}`, as('admin'))).status, 400, bad);
+    }
+    assert.equal((await call('GET', '/admin/orders/invoices/day?date=2026-11-21', as('seller'))).status, 403);
 });

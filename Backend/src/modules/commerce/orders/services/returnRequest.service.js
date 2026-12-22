@@ -9,6 +9,7 @@ import { buildPaginationOptions, buildPaginatedResult } from '../../../../utils/
 import { logger } from '../../../../utils/logger.js';
 import { buildOrderIdentityFilter, notifyOwnerSafely } from './order.helpers.js';
 import { applyCancellationRefund } from './order.service.js';
+import { orderParcelMetrics } from './shipmentWeight.js';
 import * as userWalletService from '../../user/services/userWallet.service.js';
 import { restockReturnedItems, reserveStockForItems, releaseReservations } from './inventory.service.js';
 import { Product } from '../../admin/models/product.model.js';
@@ -428,6 +429,7 @@ export async function approveReturnAdmin(id, adminId, { bookPickup = false, note
             try {
                 const order = await Order.findById(ret.orderId).lean();
                 const seller = await Seller.findById(ret.sellerId).select('sellerName phone ownerPhone addressLine1 city state pincode location').lean();
+                const parcel = await orderParcelMetrics(ret.items);
                 const booked = await provider.createReturnShipment({
                     returnId: `RET-${String(ret._id).slice(-10).toUpperCase()}`,
                     orderId: order?.order_id || String(ret.orderId),
@@ -440,7 +442,8 @@ export async function approveReturnAdmin(id, adminId, { bookPickup = false, note
                     sellerAddress: { addressLine1: seller?.addressLine1, city: seller?.city, state: seller?.state },
                     items: ret.items,
                     subTotal: ret.amounts?.itemsValue,
-                    weightGrams: 500,
+                    weightGrams: parcel.weightGrams,
+                    dimensions: parcel.dimensions,
                 });
                 reverseShipment = { ...booked, bookedAt: new Date() };
             } catch (err) {

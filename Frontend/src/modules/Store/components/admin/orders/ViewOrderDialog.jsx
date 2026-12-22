@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { Link } from "react-router-dom"
 import { useAdminBase } from "@store/components/admin/useAdminPanel"
-import { Eye, MapPin, Package, User, Phone, Mail, Calendar, Clock, Truck, CreditCard, X, Receipt, CheckCircle2, History, Banknote } from "lucide-react"
+import { Eye, MapPin, Package, User, Phone, Mail, Calendar, Clock, Truck, CreditCard, X, Receipt, CheckCircle2, History, Banknote, ExternalLink } from "lucide-react"
 import {
   Dialog,
   DialogContent,
@@ -14,6 +14,7 @@ import { getTimelineStatusLabel, getTimelineRoleLabel } from "@store/utils/order
 import { computeDeliveryFeeGst, formatDeliveryFeeBreakdownSubtext, getDeliveryFeeTotal, resolveDeliveryFeeGst } from "@store/utils/deliveryFeeDisplay"
 import { getCartCompareItemTotal, getLineCompareUnitPrice } from "@store/utils/productVariants"
 import { DualMoney } from "@store/components/user/ProductPriceDisplay"
+import OrderInvoicePanel from "./OrderInvoicePanel"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
 const debugError = (...args) => {}
@@ -86,6 +87,7 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order }) {
       ? order.statusHistory
       : []
   const transaction = detail?.transaction || null
+  const hyperlocal = detail?.hyperlocal || order?.hyperlocal || null
   const refundInfo = detail?.payment?.refund || order.payment?.refund || null
   const orderPricing = detail?.pricing || order.pricing || transaction?.pricing || {}
   const deliveryFeeBase = Number(
@@ -385,6 +387,9 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order }) {
             </div>
           )}
 
+          {/* Seller's tax invoice + shipping label, as printed */}
+          {detailOrderId && <OrderInvoicePanel orderId={detailOrderId} />}
+
           {/* Bill Image (Captured by Delivery Boy) */}
           {(order.billImageUrl || order.billImage || order.deliveryState?.billImageUrl) && (
             <div className="border-t border-slate-200 pt-4">
@@ -478,6 +483,69 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order }) {
                   <div className="space-y-1">
                     <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Phone</p>
                     <p className="text-sm font-medium text-slate-900">{order.deliveryPartnerPhone}</p>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Shadowfax Flash (Hyperlocal) Information */}
+          {hyperlocal?.sfxOrderId && (
+            <div className="border-t border-slate-200 pt-4">
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <h3 className="text-sm font-semibold text-slate-700 flex items-center gap-2">
+                  <Truck className="w-4 h-4 text-amber-600" />
+                  Shadowfax Flash (Hyperlocal)
+                </h3>
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800 uppercase">
+                  {String(hyperlocal.status || "ACCEPTED").replace(/_/g, " ")}
+                  {hyperlocal.releasedAt ? " · Released" : ""}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 bg-amber-50/60 border border-amber-200/70 rounded-lg">
+                <div className="space-y-1">
+                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Shadowfax Order ID</p>
+                  <p className="text-sm font-mono font-medium text-slate-900">{hyperlocal.sfxOrderId}</p>
+                </div>
+                {hyperlocal.riderName && (
+                  <div className="space-y-1">
+                    <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Rider Name</p>
+                    <p className="text-sm font-medium text-slate-900">{hyperlocal.riderName}</p>
+                  </div>
+                )}
+                {hyperlocal.riderPhone && (
+                  <div className="space-y-1">
+                    <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Rider Phone</p>
+                    <a href={`tel:${hyperlocal.riderPhone}`} className="text-sm font-medium text-blue-600 hover:underline">
+                      {hyperlocal.riderPhone}
+                    </a>
+                  </div>
+                )}
+                {Number(hyperlocal.deliveryCost) > 0 && (
+                  <div className="space-y-1">
+                    <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Flash Delivery Fee</p>
+                    <p className="text-sm font-medium text-slate-900">{formatDialogMoney(hyperlocal.deliveryCost)}</p>
+                  </div>
+                )}
+                {hyperlocal.dispatchedAt && (
+                  <div className="space-y-1">
+                    <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Dispatched At</p>
+                    <p className="text-sm font-medium text-slate-900">
+                      {new Date(hyperlocal.dispatchedAt).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                    </p>
+                  </div>
+                )}
+                {/^https?:\/\//i.test(String(hyperlocal.trackUrl || "")) && (
+                  <div className="md:col-span-2 pt-1">
+                    <a
+                      href={hyperlocal.trackUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-slate-900 text-white text-xs font-medium hover:bg-slate-800"
+                    >
+                      Live Track Rider
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
                   </div>
                 )}
               </div>

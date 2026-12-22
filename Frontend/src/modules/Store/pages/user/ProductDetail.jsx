@@ -1,3 +1,4 @@
+import { CHARGES_NOTE, comparePrice, includesCharges, shownPrice } from "@store/utils/finalPrice"
 import { useStoreMode } from "@store/context/StoreModeContext"
 import { useState, useEffect, useMemo } from "react"
 import { useParams, Link, useNavigate } from "react-router-dom"
@@ -110,9 +111,14 @@ export default function ProductDetail() {
   }, [product, selectedAttrs])
 
   // Current pricing & stock resolution
-  const displayPrice = currentVariant ? currentVariant.price : (product?.price ?? 0)
+  const cartPrice = currentVariant ? currentVariant.price : (product?.price ?? 0)
+  // Shown with GST and the platform fee; the cart's bill lists those separately.
+  const displayPrice = shownPrice(product, currentVariant)
+  const priceNote = includesCharges(product, currentVariant) ? CHARGES_NOTE : ""
   // A variant without its own MRP uses the product's.
-  const displayMrp = (currentVariant ? currentVariant.mrp ?? product?.mrp : product?.mrp) ?? 0
+  const displayMrp = comparePrice(product, currentVariant)
+  // The seller's "other platform price" is not an MRP and must not be called one.
+  const isMrp = displayMrp > 0 && [currentVariant?.mrp, product?.mrp].some((m) => Number(m) === displayMrp)
   const hasDiscount = displayMrp > displayPrice
   const discountPercent = hasDiscount ? Math.round(((displayMrp - displayPrice) / displayMrp) * 100) : 0
   // Stock and availability for this store's channel (see CHANNELS_CONTRACT.md).
@@ -172,10 +178,10 @@ export default function ProductDetail() {
       itemId: product._id,
       productId: product._id,
       name: product.name,
-      price: displayPrice,
+      price: cartPrice,
       variantId: currentVariant?._id || null,
       variantName: variantLabel,
-      variantPrice: displayPrice,
+      variantPrice: cartPrice,
       otherPrice: displayMrp,
       image: allImages[0],
       sellerId: seller?._id,
@@ -249,6 +255,7 @@ export default function ProductDetail() {
             isValueEnabled={isValueEnabled}
             allImages={allImages}
             displayPrice={displayPrice}
+            priceNote={priceNote}
             displayMrp={displayMrp}
             discountPercent={discountPercent}
             onAddToCart={handleAddToCart}
@@ -256,6 +263,7 @@ export default function ProductDetail() {
         )}
         {onWideScreen ? (
         <ProductDetailDesktop
+          isMrp={isMrp}
           product={product}
           seller={seller}
           storePath={storePath}
@@ -277,6 +285,7 @@ export default function ProductDetail() {
           quantity={quantity}
           setQuantity={setQuantity}
           displayPrice={displayPrice}
+          priceNote={priceNote}
           displayMrp={displayMrp}
           discountPercent={discountPercent}
           onAddToCart={handleAddToCart}
@@ -420,6 +429,8 @@ export default function ProductDetail() {
                   </>
                 )}
               </div>
+
+              {priceNote ? <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{priceNote}</p> : null}
 
               {/* Availability & SKU */}
               <div className="flex items-center gap-3 mt-2">

@@ -88,6 +88,12 @@ const productSchema = new mongoose.Schema(
         packSize: { type: String, trim: true, default: '' },
         /** Packed weight of one unit in grams, for courier bookings. Null: taken from packSize, else 500 g. */
         weightGrams: { type: Number, min: 1, max: 50000, default: null },
+        /** Packed box dimensions of one unit in cm, for courier bookings. Null: defaults to 20x15x10 cm. */
+        dimensions: {
+            length: { type: Number, min: 0.5, max: 300, default: null },
+            breadth: { type: Number, min: 0.5, max: 300, default: null },
+            height: { type: Number, min: 0.5, max: 300, default: null },
+        },
         /**
          * The seller's own stock-keeping code.
          *

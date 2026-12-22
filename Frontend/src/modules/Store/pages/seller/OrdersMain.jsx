@@ -137,6 +137,85 @@ let sharedOrdersResponse = null;
 let sharedOrdersFetchedAt = 0;
 let sharedOrdersPromise = null;
 
+// Unfinished orders are loaded on their own, every page of them. One "latest 50"
+// list holding all statuses let newer delivered orders push an order that was
+// still waiting off this page.
+const UNFINISHED_ORDER_STATUSES =
+  "created,confirmed,preparing,ready_for_pickup,reached_pickup,picked_up,reached_drop";
+const CANCELLED_ORDER_STATUSES =
+  "cancelled_by_user,cancelled_by_seller,cancelled_by_admin";
+const UNFINISHED_PAGE_SIZE = 100; // the server's maximum
+const FINISHED_ORDERS_LIMIT = 50; // latest delivered, and latest cancelled
+
+const fetchUnfinishedOrders = async () => {
+  const orders = [];
+  let page = 1;
+  let totalPages = 1;
+  do {
+    const response = await sellerAPI.getOrders({
+      orderStatus: UNFINISHED_ORDER_STATUSES,
+      limit: UNFINISHED_PAGE_SIZE,
+      page,
+    });
+    orders.push(...(response.data?.data?.orders || []));
+    totalPages = Number(response.data?.data?.meta?.totalPages) || 1;
+    page += 1;
+  } while (page <= totalPages);
+  return orders;
+};
+
+const fetchLiveOrders = async () => {
+  // Unfinished first, and the finished copy wins below: an order completed
+  // between the two calls then shows once, as done, instead of dropping out.
+  const unfinished = await fetchUnfinishedOrders();
+  const [response, cancelledResponse] = await Promise.all(
+    ["delivered", CANCELLED_ORDER_STATUSES].map((orderStatus) =>
+      sellerAPI.getOrders({ orderStatus, limit: FINISHED_ORDERS_LIMIT }),
+    ),
+  );
+  const finished = [
+    ...(response.data?.data?.orders || []),
+    ...(cancelledResponse.data?.data?.orders || []),
+  ];
+  // An order can appear on two pages when a new one arrives between them.
+  const byId = new Map(
+    [...unfinished, ...finished].map((order) => [String(order._id), order]),
+  );
+  return {
+    ...response,
+    data: {
+      ...response.data,
+      data: { ...response.data?.data, orders: [...byId.values()] },
+    },
+  };
+};
+
+// Why a store turns down a Shop order; the codes are the server's.
+const SHOP_REJECT_REASONS = [
+  { code: "out_of_stock", label: "Out of stock" },
+  { code: "size_unavailable", label: "Size not available" },
+  { code: "cannot_ship", label: "Can't ship to this address" },
+  { code: "other", label: "Other reason" },
+];
+
+const isShopOrder = (order) => order?.fulfilmentMode === "standard";
+
+// A new-order alert may not say whether it is a Quick or a Shop order, and a
+// Shop card can stay open for days while support acts on the order, so both are
+// read from the server. A known Quick order needs no extra request.
+const withServerOrderState = async (order) => {
+  if (order?.fulfilmentMode && !isShopOrder(order)) return order;
+  const response = await sellerAPI.getOrderById(
+    order.orderMongoId || order.orderId,
+  );
+  const latest = response.data?.data?.order || {};
+  return {
+    ...order,
+    fulfilmentMode: latest.fulfilmentMode || "quick",
+    orderStatus: latest.orderStatus,
+  };
+};
+
 const getSharedOrdersResponse = async (maxAgeMs = 1500) => {
   const now = Date.now();
   if (sharedOrdersResponse && now - sharedOrdersFetchedAt <= maxAgeMs) {
@@ -146,18 +225,27 @@ const getSharedOrdersResponse = async (maxAgeMs = 1500) => {
     return sharedOrdersPromise;
   }
 
-  sharedOrdersPromise = sellerAPI
-    .getOrders()
+  const request = fetchLiveOrders()
     .then((response) => {
-      sharedOrdersResponse = response;
-      sharedOrdersFetchedAt = Date.now();
+      if (sharedOrdersPromise === request) {
+        sharedOrdersResponse = response;
+        sharedOrdersFetchedAt = Date.now();
+      }
       return response;
     })
     .finally(() => {
-      sharedOrdersPromise = null;
+      if (sharedOrdersPromise === request) sharedOrdersPromise = null;
     });
+  sharedOrdersPromise = request;
 
-  return sharedOrdersPromise;
+  return request;
+};
+
+// After the seller changes an order, a list loaded before that change (cached or
+// still on its way) would put the order back in its old tab.
+const dropSharedOrders = () => {
+  sharedOrdersResponse = null;
+  sharedOrdersPromise = null;
 };
 
 // Completed Orders List Component
@@ -814,10 +902,14 @@ export default function OrdersMain() {
   // New orders queue (replaces single popup)
   const [pendingNewOrders, setPendingNewOrders] = useState([]);
   const [ordersRefreshToken, setOrdersRefreshToken] = useState(0);
-  const requestOrdersRefresh = () => setOrdersRefreshToken((t) => t + 1);
+  const requestOrdersRefresh = () => {
+    dropSharedOrders();
+    setOrdersRefreshToken((t) => t + 1);
+  };
   const [isMuted, setIsMuted] = useState(false);
   const [showRejectPopup, setShowRejectPopup] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
+  const [rejectNote, setRejectNote] = useState("");
   const [orderToReject, setOrderToReject] = useState(null);
   const [showCancelPopup, setShowCancelPopup] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
@@ -1273,6 +1365,7 @@ export default function OrdersMain() {
               total: orderToQueue.pricing?.total || 0,
               customerAddress: orderToQueue.address,
               status: orderToQueue.status,
+              fulfilmentMode: orderToQueue.fulfilmentMode,
               createdAt: orderToQueue.createdAt,
               scheduledAt: orderToQueue.scheduledAt,
               estimatedDeliveryTime: orderToQueue.estimatedDeliveryTime || 30,
@@ -1328,7 +1421,12 @@ export default function OrdersMain() {
 
     try {
       const orderId = orderToAccept.orderMongoId || orderToAccept.orderId;
-      await sellerAPI.acceptOrder(orderId, prepTime);
+      const current = await withServerOrderState(orderToAccept);
+      if (isShopOrder(current)) {
+        await sellerAPI.acceptShopOrder(orderId, current.orderStatus);
+      } else {
+        await sellerAPI.acceptOrder(orderId, prepTime);
+      }
       debugLog("? Order accepted:", orderId);
       toast.success("Order accepted successfully");
       stopSellerAlert(orderToAccept);
@@ -1360,23 +1458,44 @@ export default function OrdersMain() {
     }
   };
 
-  const handleRejectQueuedClick = (order) => {
-    setOrderToReject(order);
-    setShowRejectPopup(true);
+  const handleRejectQueuedClick = async (order) => {
+    try {
+      setOrderToReject(await withServerOrderState(order));
+      setShowRejectPopup(true);
+    } catch (error) {
+      debugError("? Error opening reject popup:", error);
+      toast.error(error.response?.data?.message || "Failed to load this order");
+    }
   };
 
+  const isShopReject = isShopOrder(orderToReject);
+  const needsRejectNote = isShopReject && rejectReason === "Other reason";
+  const canConfirmReject =
+    Boolean(rejectReason) && (!needsRejectNote || Boolean(rejectNote.trim()));
+
   const handleRejectConfirm = async () => {
-    if (!rejectReason || !orderToReject) return;
+    if (!canConfirmReject || !orderToReject) return;
 
     if (orderToReject?.orderMongoId || orderToReject?.orderId) {
       try {
         const orderId = orderToReject.orderMongoId || orderToReject.orderId;
-        await sellerAPI.rejectOrder(orderId, rejectReason);
+        if (isShopReject) {
+          await sellerAPI.rejectOrder(
+            orderId,
+            needsRejectNote ? rejectNote.trim() : "",
+            SHOP_REJECT_REASONS.find((r) => r.label === rejectReason)?.code,
+          );
+        } else {
+          await sellerAPI.rejectOrder(orderId, rejectReason);
+        }
         debugLog("? Order rejected:", orderId);
         requestOrdersRefresh();
       } catch (error) {
         debugError("? Error rejecting order:", error);
-        alert("Failed to reject order. Please try again.");
+        toast.error(
+          error.response?.data?.message ||
+            "Failed to reject order. Please try again.",
+        );
         return;
       }
     }
@@ -1387,12 +1506,14 @@ export default function OrdersMain() {
     setShowRejectPopup(false);
     setOrderToReject(null);
     setRejectReason("");
+    setRejectNote("");
   };
 
   const handleRejectCancel = () => {
     setShowRejectPopup(false);
     setOrderToReject(null);
     setRejectReason("");
+    setRejectNote("");
   };
 
   const handleQueuedOrderExpired = (order) => {
@@ -2216,7 +2337,10 @@ export default function OrdersMain() {
                 {/* Content */}
                 <div className="px-4 py-4 max-h-[60vh] overflow-y-auto">
                   <div className="space-y-2">
-                    {rejectReasons.map((reason) => (
+                    {(isShopReject
+                      ? SHOP_REJECT_REASONS.map((r) => r.label)
+                      : rejectReasons
+                    ).map((reason) => (
                       <button
                         key={reason}
                         onClick={() => setRejectReason(reason)}
@@ -2251,6 +2375,17 @@ export default function OrdersMain() {
                         </div>
                       </button>
                     ))}
+                    {needsRejectNote && (
+                      <textarea
+                        value={rejectNote}
+                        onChange={(e) => setRejectNote(e.target.value)}
+                        maxLength={280}
+                        rows={3}
+                        aria-label="Reason for the customer"
+                        placeholder="Tell the customer why"
+                        className="w-full p-3 rounded-lg border-2 border-gray-200 text-sm text-gray-900 focus:border-black focus:outline-none"
+                      />
+                    )}
                   </div>
                 </div>
 
@@ -2263,8 +2398,8 @@ export default function OrdersMain() {
                   </button>
                   <button
                     onClick={handleRejectConfirm}
-                    disabled={!rejectReason}
-                    className={`flex-1 py-3 rounded-lg font-semibold text-sm transition-colors ${rejectReason
+                    disabled={!canConfirmReject}
+                    className={`flex-1 py-3 rounded-lg font-semibold text-sm transition-colors ${canConfirmReject
                       ? "!bg-black !text-white"
                       : "bg-gray-200 text-gray-400 cursor-not-allowed"
                       }`}>

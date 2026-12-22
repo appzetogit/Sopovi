@@ -17,7 +17,7 @@ import { logger } from '../../../../utils/logger.js';
 
 const DEFAULT_DAYS = { min: 2, max: 4 };
 const COURIER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-const courierCache = new Map(); // pincode -> { at, days: number | null, serviceable }
+const courierCache = new Map(); // `${pincode}:${cod?1:0}` -> { at, days: number | null, serviceable }
 
 export const clearDeliveryEstimateCache = () => courierCache.clear();
 
@@ -29,20 +29,21 @@ const settingDays = async () => {
     return { ...DEFAULT_DAYS };
 };
 
-const courierEstimate = async (pincode) => {
+const courierEstimate = async (pincode, { cod = false } = {}) => {
     const provider = getShippingProvider();
     if (!provider || provider.name === 'mock' || !pincode) return null;
-    const hit = courierCache.get(pincode);
+    const key = `${pincode}:${cod ? 1 : 0}`;
+    const hit = courierCache.get(key);
     if (hit && Date.now() - hit.at < COURIER_CACHE_TTL_MS) return hit;
     try {
-        const result = await provider.checkServiceability(pincode);
+        const result = await provider.checkServiceability(pincode, 500, undefined, { cod });
         const days = Math.round(Number(result?.estimatedDays));
         const entry = {
             at: Date.now(),
             serviceable: result?.serviceable !== false,
             days: Number.isFinite(days) && days > 0 && days < 60 ? days : null,
         };
-        courierCache.set(pincode, entry);
+        courierCache.set(key, entry);
         return entry;
     } catch (error) {
         // A courier outage must not take the product page down with it; the
@@ -62,9 +63,9 @@ export const localDatePlusDays = (days, now = new Date(), timeZone = getSellerTi
     return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 };
 
-export async function getDeliveryEstimate({ pincode = '', now = new Date() } = {}) {
+export async function getDeliveryEstimate({ pincode = '', cod = false, now = new Date() } = {}) {
     const fallback = await settingDays();
-    const courier = await courierEstimate(pincode);
+    const courier = await courierEstimate(pincode, { cod });
     let minDays = fallback.min;
     let maxDays = fallback.max;
     let source = 'default';

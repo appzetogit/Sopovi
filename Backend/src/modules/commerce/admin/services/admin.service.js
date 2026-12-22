@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { orderFulfilmentModeFilter } from '../validators/adminPanel.validator.js';
 import { applyCategoryAttributes } from './attribute.service.js';
 import { syncProductAvailability } from '../../orders/services/inventory.service.js';
+import { formatDimensions, parseDimensionsInput } from '../../orders/services/shipmentWeight.js';
 // NotFoundError was already used further down this file (deleteDeliveryPartner)
 // without ever being imported — that path threw a ReferenceError instead of a 404
 // whenever the partner was missing.
@@ -3695,6 +3696,7 @@ export async function getProducts(query) {
         name: f.name,
         description: f.description || '',
         weightGrams: f.weightGrams || null,
+        dimensions: formatDimensions(f.dimensions),
         price: getProductDisplayPrice(f),
         otherPrice: getProductDisplayOtherPrice(f),
         variants: serializeProductVariants(f.variants, { product: f }),
@@ -3924,6 +3926,7 @@ function buildAdminCatalogFields(body = {}) {
         mrp,
         gstRate: num(body.gstRate, { max: 100 }),
         weightGrams: num(body.weightGrams, { min: 1, max: 50000 }),
+        dimensions: body.dimensions !== undefined ? parseDimensionsInput(body.dimensions, { allowClear: true }) : undefined,
         maxQtyPerOrder: num(body.maxQtyPerOrder, { min: 1 }),
         tags: body.tags === undefined
             ? undefined

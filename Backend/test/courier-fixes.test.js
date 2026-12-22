@@ -309,3 +309,141 @@ test('a missed Shadowfax callback is picked up by polling', async () => {
     assert.equal((await read(id)).orderStatus, 'delivered');
     assert.equal((await read(fresh)).orderStatus, 'picked_up', 'a recent booking is left for its callback');
 });
+
+test('Shiprocket parcel dimensions come from product, booking override, or 20x15x10 fallback', async () => {
+    const prodId = oid();
+    await db.collection('products').insertOne({
+        _id: prodId,
+        sellerId,
+        name: 'Monitor Stand',
+        price: 500,
+        weightGrams: 1200,
+        dimensions: { length: 42, breadth: 28, height: 8 },
+    });
+
+    const sr = [];
+    shipping.setShippingProvider(shiprocket(sr));
+
+    // 1. Single-product order with stored product dimensions (qty 2 stacks height).
+    await book(await makeOrder({
+        items: [{ itemId: String(prodId), name: 'Monitor Stand', quantity: 2, price: 500 }],
+    }));
+    const fromProduct = sr.filter((c) => c.path === '/orders/create/adhoc').at(-1).body;
+    assert.deepEqual([fromProduct.length, fromProduct.breadth, fromProduct.height], [42, 28, 16]);
+
+    // 2. Booking override (including width alias) beats product dimensions.
+    await book(await makeOrder({
+        items: [{ itemId: String(prodId), name: 'Monitor Stand', quantity: 1, price: 500 }],
+    }), { dimensions: { length: 50, width: 30, height: 12 } });
+    const overridden = sr.filter((c) => c.path === '/orders/create/adhoc').at(-1).body;
+    assert.deepEqual([overridden.length, overridden.breadth, overridden.height], [50, 30, 12]);
+
+    // 3. Fallback when neither product nor booking specifies dimensions.
+    await book(await makeOrder());
+    const fallback = sr.filter((c) => c.path === '/orders/create/adhoc').at(-1).body;
+    assert.deepEqual([fallback.length, fallback.breadth, fallback.height], [20, 15, 10]);
+
+    // 4. Return shipments also respect custom dimensions and fallback.
+    const retSr = [];
+    const srProvider = new ShiprocketProvider({
+        email: 'api@shop.in',
+        password: 'p',
+        pickupLocation: 'Primary',
+        fetchImpl: async (url, opts) => {
+            const path = new URL(url).pathname.replace('/v1/external', '');
+            const body = opts.body ? JSON.parse(opts.body) : null;
+            retSr.push({ path, body });
+            if (path === '/auth/login') return json({ token: 'x' });
+            if (path === '/settings/company/pickup') return json({ data: { shipping_address: [{ pickup_location: 'Primary' }] } });
+            if (path === '/orders/create/return') return json({ order_id: 9, shipment_id: 10 });
+            if (path === '/courier/assign/awb') return json({ response: { data: { awb_code: 'RET1', courier_name: 'Delhivery' } } });
+            return json({});
+        },
+    });
+    await srProvider.createReturnShipment({
+        returnId: 'RET-1',
+        orderId: 'ORD-1',
+        pickupAddress: { street: '12 MG', city: 'Bengaluru', state: 'KA', zipCode: '560001' },
+        customerName: 'Asha',
+        customerPhone: '9888877777',
+        sellerPincode: '452001',
+        items: [{ name: 'Stand', price: 500, quantity: 1 }],
+        dimensions: { length: 35, breadth: 22, height: 9 },
+    });
+    const retPayload = retSr.find((c) => c.path === '/orders/create/return').body;
+    assert.deepEqual([retPayload.length, retPayload.breadth, retPayload.height], [35, 22, 9]);
+
+    // 5. Partial / invalid booking dimensions return 400.
+    const badId = await makeOrder();
+    const badRes = await call('POST', `/admin/shipments/${badId}/book`, {
+        as: adminTok,
+        body: { dimensions: { length: 10, breadth: 0, height: 5 } },
+    });
+    assert.equal(badRes.status, 400);
+});
+
+test('Shiprocket serviceability and rate check send cod=1 when COD is requested', async () => {
+    const queries = [];
+    const sr = new ShiprocketProvider({
+        email: 'api@shop.in',
+        password: 'p',
+        pickupPincode: '276306',
+        fetchImpl: async (url) => {
+            const u = new URL(url);
+            const path = u.pathname.replace('/v1/external', '');
+            if (path === '/auth/login') return json({ token: 'x' });
+            if (path === '/courier/serviceability/') {
+                queries.push(Object.fromEntries(u.searchParams.entries()));
+                const isCod = u.searchParams.get('cod') === '1';
+                return json({
+                    data: {
+                        available_courier_companies: [{
+                            courier_name: isCod ? 'BlueDart COD' : 'Delhivery Prepaid',
+                            rate: isCod ? 82 : 55,
+                            estimated_delivery_days: isCod ? 4 : 3,
+                        }],
+                    },
+                });
+            }
+            return json({});
+        },
+    });
+
+    const prepaidSvc = await sr.checkServiceability('400001', 500);
+    assert.equal(queries.at(-1).cod, '0');
+    assert.deepEqual(prepaidSvc.couriers, ['Delhivery Prepaid']);
+
+    const codSvc = await sr.checkServiceability('400001', 750, '276306', { cod: true });
+    assert.equal(queries.at(-1).cod, '1');
+    assert.equal(queries.at(-1).weight, '0.75');
+    assert.deepEqual(codSvc.couriers, ['BlueDart COD']);
+
+    const codRate = await sr.calculateRate({
+        originPincode: '276306',
+        destPincode: '400001',
+        weightGrams: 1000,
+        paymentMethod: 'cod',
+        dimensions: { length: 25, breadth: 20, height: 15 },
+    });
+    assert.equal(queries.at(-1).cod, '1');
+    assert.equal(queries.at(-1).length, '25');
+    assert.equal(queries.at(-1).breadth, '20');
+    assert.equal(queries.at(-1).height, '15');
+    assert.equal(codRate.rate, 82);
+
+    // /catalog/delivery-estimate passes ?cod=1 through and caches COD & prepaid separately.
+    const { clearDeliveryEstimateCache } = await import('../src/modules/commerce/catalog/services/deliveryEstimate.service.js');
+    const prevCount = queries.length;
+    shipping.setShippingProvider(sr);
+    clearDeliveryEstimateCache();
+    try {
+        const p = await call('GET', '/catalog/delivery-estimate?pincode=400001&fulfilmentMode=standard');
+        const c = await call('GET', '/catalog/delivery-estimate?pincode=400001&fulfilmentMode=standard&cod=1');
+        assert.equal(p.body.data.minDays, 3);
+        assert.equal(c.body.data.minDays, 4);
+        assert.equal(queries[prevCount].cod, '0');
+        assert.equal(queries[prevCount + 1].cod, '1');
+    } finally {
+        clearDeliveryEstimateCache();
+    }
+});

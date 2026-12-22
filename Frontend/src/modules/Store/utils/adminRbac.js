@@ -110,11 +110,10 @@ const PATH_PREFIX_TO_SECTION = [
   { prefix: "/coins", section: "transaction_management" },
   { prefix: "/wallet", section: "transaction_management" },
   { prefix: "/pages-social-media", section: "pages_social_media" },
-  // Global settings: owner only.
+  // Global settings: owner only. (/courier-settings stays unmapped so only super_admin accesses it.)
   { prefix: "/ai/", section: "system_settings" },
   { prefix: "/feature-settings", section: "system_settings" },
   { prefix: "/power-scanning", section: "system_settings" },
-  { prefix: "/courier-settings", section: "system_settings" },
   { prefix: "/business-setup", section: "system_settings" },
   { prefix: "/broadcast-notification", section: "system_settings" },
 ];

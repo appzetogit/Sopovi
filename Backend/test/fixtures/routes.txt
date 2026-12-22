@@ -115,7 +115,11 @@ GET /api/v1/admin/offer-banners
 GET /api/v1/admin/offers
 GET /api/v1/admin/orders
 GET /api/v1/admin/orders/:orderId
+GET /api/v1/admin/orders/:orderId/invoice
+GET /api/v1/admin/orders/:orderId/invoice/pdf
 GET /api/v1/admin/orders/awaiting-store
+GET /api/v1/admin/orders/invoices/day
+GET /api/v1/admin/orders/invoices/day/pdf
 GET /api/v1/admin/orders/user-carts
 GET /api/v1/admin/orders/user-carts/:cartId/pricing
 GET /api/v1/admin/pages-social-media/:key
@@ -476,8 +480,10 @@ POST /api/v1/admin/kyc/:type/:id/status
 POST /api/v1/admin/notifications/broadcast
 POST /api/v1/admin/offer-banners
 POST /api/v1/admin/offers
+POST /api/v1/admin/orders/:orderId/invoice
 POST /api/v1/admin/orders/:orderId/refund
 POST /api/v1/admin/orders/:orderId/resend-notification
+POST /api/v1/admin/orders/invoices/day/generate
 POST /api/v1/admin/products
 POST /api/v1/admin/products/bulk-approve
 POST /api/v1/admin/products/bulk-delete

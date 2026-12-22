@@ -12,8 +12,6 @@ Backend/.qa-mem-mongo.mjs
 # Build output and local-only files
 Frontend/dist-staging/
 .codex/
-**/.env
-**/.env.*
 !**/.env.example
 !**/.env.*.example
 secrets/
@@ -24,3 +22,5 @@ secrets/
 # Belong to the other project (warehouses) and mention its server/database: keep local only
 Backend/scripts/seed-grocery-images.mjs
 docs/SEED_APPAREL_BRIEF.md
+config.bat
+node_modules

@@ -6,6 +6,13 @@
  *   GET  /seller/orders/:orderId/invoice        the invoice as JSON (for the app to draw)
  *   GET  /seller/orders/:orderId/invoice/pdf    printable A4: label on top, tax invoice below
  *
+ * Admin sees the same invoice on any order (same paths under /admin/orders),
+ * and can generate it when the seller has not, with the seller's numbering.
+ * Admin can also take a whole day at once (orders placed that day, IST):
+ *   GET  /admin/orders/invoices/day?date=YYYY-MM-DD        counts
+ *   POST /admin/orders/invoices/day/generate { date }      make the missing ones
+ *   GET  /admin/orders/invoices/day/pdf?date=&part=        one PDF, one order per page
+ *
  * The invoice number is given once and never changes: INV<FY>-<seq>, counted
  * per seller per financial year (April–March, IST), at most 16 characters as
  * GST requires. Amounts come from the order as it was charged: item prices are
@@ -18,6 +25,7 @@ import { Order } from '../models/order.model.js';
 import { Seller } from '../../seller/models/seller.model.js';
 import { Product } from '../../admin/models/product.model.js';
 import { ValidationError, ForbiddenError, NotFoundError } from '../../../../core/auth/errors.js';
+import { orderFulfilmentModeFilter } from '../../admin/validators/adminPanel.validator.js';
 import { buildOrderIdentityFilter, CANCELLED_ORDER_STATUSES } from './order.helpers.js';
 
 /** From acceptance onwards. Not before the seller accepts, never for a cancelled order. */
@@ -41,6 +49,9 @@ export function financialYear(date = new Date()) {
     return `${String(start).slice(-2)}${String(start + 1).slice(-2)}`;
 }
 
+const INVOICE_LOCK_MS = 30_000;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 const Counters = () => mongoose.connection.db.collection('invoice_counters');
 
 async function nextInvoiceNumber(sellerId, fy) {
@@ -51,6 +62,32 @@ async function nextInvoiceNumber(sellerId, fy) {
     );
     const seq = (res?.value ?? res)?.seq || 1;
     return `INV${fy}-${String(seq).padStart(5, '0')}`;
+}
+
+async function claimInvoiceGeneration(orderId, now) {
+    const staleBefore = new Date(now.getTime() - INVOICE_LOCK_MS);
+    const res = await Order.collection.findOneAndUpdate(
+        {
+            _id: orderId,
+            $and: [
+                { $or: [{ 'invoice.number': { $exists: false } }, { 'invoice.number': null }] },
+                { $or: [{ 'invoice.generatingAt': { $exists: false } }, { 'invoice.generatingAt': null }, { 'invoice.generatingAt': { $lt: staleBefore } }] },
+            ],
+        },
+        [{ $set: { invoice: { $mergeObjects: [{ $ifNull: ['$invoice', {}] }, { generatingAt: now }] } } }],
+        { returnDocument: 'after' },
+    );
+    return Boolean(res?.value ?? res);
+}
+
+async function waitForGeneratedInvoice(orderId) {
+    const deadline = Date.now() + 2500;
+    while (Date.now() < deadline) {
+        const fresh = await Order.findById(orderId).select('invoice').lean();
+        if (fresh?.invoice?.number) return fresh.invoice;
+        await sleep(25);
+    }
+    return null;
 }
 
 const variantText = (item, names) => {
@@ -242,6 +279,7 @@ export function buildInvoice(order, seller, record, { productHsn = {} } = {}) {
     };
 }
 
+/** sellerId null = admin: any order. */
 async function loadSellerOrder(orderId, sellerId) {
     const identity = buildOrderIdentityFilter(orderId);
     if (!identity) throw new ValidationError('Order id required');
@@ -249,7 +287,8 @@ async function loadSellerOrder(orderId, sellerId) {
         .populate('dispatch.deliveryPartnerId', 'name fullName phone phoneNumber')
         .lean();
     if (!order) throw new NotFoundError('Order not found');
-    if (String(order.sellerId) !== String(sellerId)) throw new ForbiddenError('Not your seller order');
+    if (sellerId !== null && String(order.sellerId) !== String(sellerId)) throw new ForbiddenError('Not your seller order');
+    if (!order.sellerId) throw new ValidationError('This order has no seller, so it has no invoice.', { code: 'NO_SELLER' });
     return order;
 }
 
@@ -260,9 +299,8 @@ async function hsnFromProducts(order) {
     return Object.fromEntries(products.filter((p) => p.hsnCode).map((p) => [String(p._id), p.hsnCode]));
 }
 
-const loadSeller = (sellerId) => Seller.findById(sellerId)
-    .select('sellerName ownerPhone primaryContactNumber gstNumber panNumber location addressLine1 addressLine2 area city state pincode')
-    .lean();
+const SELLER_FIELDS = 'sellerName ownerPhone primaryContactNumber gstNumber panNumber location addressLine1 addressLine2 area city state pincode';
+const loadSeller = (sellerId) => Seller.findById(sellerId).select(SELLER_FIELDS).lean();
 
 const HSN_RX = /^[0-9]{4,8}$/;
 
@@ -271,8 +309,9 @@ const HSN_RX = /^[0-9]{4,8}$/;
  * and note. `hsn` is { [line key]: code }; codes given are also saved on the
  * products so the next order picks them up.
  */
-export async function generateSellerInvoice(orderId, sellerId, body = {}) {
-    const order = await loadSellerOrder(orderId, sellerId);
+export async function generateSellerInvoice(orderId, sellerId, body = {}, { byAdmin = null } = {}) {
+    const order = await loadSellerOrder(orderId, byAdmin ? null : sellerId);
+    if (byAdmin) sellerId = String(order.sellerId);
     if (CANCELLED_ORDER_STATUSES.includes(order.orderStatus)) throw new ValidationError('This order is cancelled; it has no invoice.', { code: 'ORDER_CANCELLED' });
     if (!INVOICE_STATUSES.includes(order.orderStatus)) throw new ValidationError('Accept the order first; the invoice can be made once it is confirmed.', { code: 'ORDER_NOT_ACCEPTED' });
 
@@ -301,21 +340,40 @@ export async function generateSellerInvoice(orderId, sellerId, body = {}) {
 
     const now = new Date();
     let record;
+    let created = false;
     if (existing) {
         record = { ...existing, hsn, note, updatedAt: now };
         await Order.collection.updateOne({ _id: order._id }, { $set: { 'invoice.hsn': hsn, 'invoice.note': note, 'invoice.updatedAt': now } });
     } else {
-        const fy = financialYear(now);
-        const number = await nextInvoiceNumber(String(sellerId), fy);
-        record = { number, date: now, financialYear: fy, generatedAt: now, generatedBy: new mongoose.Types.ObjectId(String(sellerId)), updatedAt: now, hsn, note, downloads: 0 };
-        // Conditional: two taps at once give one number (the loser re-reads).
-        const res = await Order.collection.updateOne(
-            { _id: order._id, $or: [{ 'invoice.number': { $exists: false } }, { 'invoice.number': null }] },
-            { $set: { invoice: record } },
-        );
-        if (!res.modifiedCount) {
-            const fresh = await Order.findById(order._id).select('invoice').lean();
-            record = fresh.invoice;
+        // Claim the order before incrementing invoice_counters so concurrent taps never leave sequence gaps.
+        const wonClaim = await claimInvoiceGeneration(order._id, now);
+        if (wonClaim) {
+            try {
+                const fy = financialYear(now);
+                const number = await nextInvoiceNumber(String(sellerId), fy);
+                record = {
+                    number, date: now, financialYear: fy, generatedAt: now,
+                    generatedBy: new mongoose.Types.ObjectId(String(byAdmin || sellerId)), generatedByRole: byAdmin ? 'admin' : 'seller',
+                    updatedAt: now, hsn, note, downloads: 0,
+                };
+                await Order.collection.updateOne({ _id: order._id }, { $set: { invoice: record } });
+                created = true;
+            } catch (err) {
+                await Order.collection.updateOne(
+                    { _id: order._id, 'invoice.generatingAt': now, $or: [{ 'invoice.number': { $exists: false } }, { 'invoice.number': null }] },
+                    { $unset: { 'invoice.generatingAt': '' } },
+                ).catch(() => {});
+                throw err;
+            }
+        } else {
+            const winner = await waitForGeneratedInvoice(order._id);
+            if (!winner) throw new ValidationError('Invoice generation is already in progress. Please retry.');
+            if (wantsChange && EDITABLE_STATUSES.includes(order.orderStatus)) {
+                record = { ...winner, hsn, note, updatedAt: now };
+                await Order.collection.updateOne({ _id: order._id }, { $set: { 'invoice.hsn': hsn, 'invoice.note': note, 'invoice.updatedAt': now } });
+            } else {
+                record = winner;
+            }
         }
     }
 
@@ -332,15 +390,107 @@ export async function generateSellerInvoice(orderId, sellerId, body = {}) {
     }
 
     const [seller, productHsn] = await Promise.all([loadSeller(sellerId), hsnFromProducts(order)]);
-    return { invoice: buildInvoice(order, seller, record, { productHsn }), created: !existing };
+    return { invoice: buildInvoice(order, seller, record, { productHsn }), created };
 }
 
 /** The stored invoice, drawn fresh from the order. 404 until it is generated. */
 export async function getSellerInvoice(orderId, sellerId, { countDownload = false } = {}) {
     const order = await loadSellerOrder(orderId, sellerId);
+    return invoiceFor(order, { countDownload });
+}
+
+/** Admin: the invoice of any order. 404 INVOICE_NOT_GENERATED until made. */
+export async function getAdminInvoice(orderId, { countDownload = false } = {}) {
+    return invoiceFor(await loadSellerOrder(orderId, null), { countDownload });
+}
+
+/** Admin makes the invoice for the seller (seller's numbering). Never changes HSN codes or the note. */
+export async function generateAdminInvoice(orderId, adminId) {
+    return generateSellerInvoice(orderId, null, {}, { byAdmin: String(adminId) });
+}
+
+/** Invoices in one PDF, and invoices made in one call. A bigger day is taken in parts. */
+export const DAY_INVOICES_PER_PART = 200;
+const DAY_MS = 24 * 3600 * 1000;
+
+/** Orders placed on one IST day, cancelled ones left out: they have no parcel to label. */
+function dayFilter({ date, fulfilmentMode } = {}) {
+    const day = clean(date);
+    const start = /^\d{4}-\d{2}-\d{2}$/.test(day) ? new Date(`${day}T00:00:00+05:30`) : null;
+    // The round trip refuses days that do not exist (2026-02-31).
+    if (!start || Number.isNaN(start.getTime()) || new Date(start.getTime() + 5.5 * 3600 * 1000).toISOString().slice(0, 10) !== day) {
+        throw new ValidationError('Choose a date (YYYY-MM-DD)');
+    }
+    const filter = { createdAt: { $gte: start, $lt: new Date(start.getTime() + DAY_MS) } };
+    const mode = clean(fulfilmentMode);
+    if (mode) {
+        if (!['quick', 'standard'].includes(mode)) throw new ValidationError('fulfilmentMode must be quick or standard');
+        Object.assign(filter, orderFulfilmentModeFilter(mode));
+    }
+    return { day, filter };
+}
+
+const HAS_INVOICE = { 'invoice.number': { $exists: true, $nin: [null, ''] } };
+const NO_INVOICE = { 'invoice.number': { $in: [null, ''] } };
+const NOT_CANCELLED = { orderStatus: { $nin: CANCELLED_ORDER_STATUSES } };
+const CAN_GENERATE = { orderStatus: { $in: INVOICE_STATUSES }, sellerId: { $ne: null }, ...NO_INVOICE };
+
+/** Admin: how many of a day's orders have an invoice, can get one, or cannot. */
+export async function getDayInvoiceSummary(query = {}) {
+    const { day, filter } = dayFilter(query);
+    const [orders, ready, missing] = await Promise.all([
+        Order.countDocuments(filter),
+        Order.countDocuments({ ...filter, ...NOT_CANCELLED, ...HAS_INVOICE }),
+        Order.countDocuments({ ...filter, ...CAN_GENERATE }),
+    ]);
+    return { date: day, orders, ready, missing, notEligible: orders - ready - missing, perPart: DAY_INVOICES_PER_PART };
+}
+
+/** Admin: makes a day's missing invoices, oldest order first so numbers follow the orders. */
+export async function generateDayInvoices(body = {}, adminId) {
+    const { day, filter } = dayFilter(body);
+    const orders = await Order.find({ ...filter, ...CAN_GENERATE }).sort({ createdAt: 1, _id: 1 }).limit(DAY_INVOICES_PER_PART).select('_id order_id').lean();
+    let generated = 0;
+    const failed = [];
+    for (const o of orders) {
+        try {
+            await generateAdminInvoice(String(o._id), adminId);
+            generated += 1;
+        } catch (err) {
+            // One bad order (cancelled a second ago, say) must not stop the day.
+            failed.push({ orderNumber: o.order_id || String(o._id), reason: err.message });
+        }
+    }
+    const remaining = await Order.countDocuments({ ...filter, ...CAN_GENERATE });
+    return { date: day, generated, failed, remaining };
+}
+
+/** Admin: one part of a day's invoices, a store's orders together. */
+export async function getDayInvoices(query = {}) {
+    const { day, filter } = dayFilter(query);
+    const part = Math.max(1, Math.floor(Number(query.part) || 1));
+    const orders = await Order.find({ ...filter, ...NOT_CANCELLED, ...HAS_INVOICE })
+        .sort({ sellerId: 1, createdAt: 1, _id: 1 })
+        .skip((part - 1) * DAY_INVOICES_PER_PART)
+        .limit(DAY_INVOICES_PER_PART)
+        .populate('dispatch.deliveryPartnerId', 'name fullName phone phoneNumber')
+        .lean();
+    if (!orders.length) throw new NotFoundError('No invoices for this day');
+    const sellerIds = [...new Set(orders.map((o) => String(o.sellerId)))];
+    const [sellers, productHsn] = await Promise.all([
+        Seller.find({ _id: { $in: sellerIds } }).select(SELLER_FIELDS).lean(),
+        hsnFromProducts({ items: orders.flatMap((o) => o.items || []) }),
+    ]);
+    const bySeller = new Map(sellers.map((s) => [String(s._id), s]));
+    return { date: day, part, invoices: orders.map((o) => buildInvoice(o, bySeller.get(String(o.sellerId)), o.invoice, { productHsn })) };
+}
+
+async function invoiceFor(order, { countDownload }) {
+    const sellerId = order.sellerId;
     if (!order.invoice?.number) {
         const err = new NotFoundError('No invoice yet. Generate it first.');
-        err.data = { code: 'INVOICE_NOT_GENERATED' };
+        // canGenerate: the order is accepted and not cancelled, so one can be made now.
+        err.data = { code: 'INVOICE_NOT_GENERATED', canGenerate: INVOICE_STATUSES.includes(order.orderStatus), orderStatus: order.orderStatus };
         throw err;
     }
     if (countDownload) await Order.collection.updateOne({ _id: order._id }, { $inc: { 'invoice.downloads': 1 } });

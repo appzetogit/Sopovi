@@ -4,6 +4,7 @@
  * from the store's own menu sections. Data comes from SellerDetails (already
  * fetched); this component only lays it out.
  */
+import { shownPrice } from "@store/utils/finalPrice"
 import { useMemo, useState } from "react"
 import { Star, Clock, MapPin } from "lucide-react"
 import { useStoreMode } from "@store/context/StoreModeContext"
@@ -11,7 +12,7 @@ import { ListingTile, SORT_OPTIONS, TileGrid, mediaUrl } from "./ListingDesktop"
 
 const cx = (...a) => a.filter(Boolean).join(" ")
 const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-wh-brand"
-const priceOf = (p) => Number(p.displayPrice ?? p.price) || 0
+const priceOf = shownPrice
 
 /**
  * Props: seller, sections ([{ id, name, items, subsections }]), coverImage,

@@ -1,3 +1,4 @@
+import { shownPrice } from "@store/utils/finalPrice"
 import React, { useState, useEffect, useRef } from "react"
 import { useStoreMode } from "@store/context/StoreModeContext"
 import { motion, AnimatePresence } from "framer-motion"
@@ -272,8 +273,8 @@ export default function GeminiAssistantWidget() {
 
                             <div className="flex items-center justify-between mt-1 pt-1 border-t border-slate-800">
                               <div>
-                                <span className="font-bold text-amber-400">₹{p.price}</span>
-                                {p.mrp > p.price && (
+                                <span className="font-bold text-amber-400">₹{shownPrice(p)}</span>
+                                {p.mrp > shownPrice(p) && (
                                   <span className="text-[10px] text-slate-500 line-through ml-1">
                                     ₹{p.mrp}
                                   </span>

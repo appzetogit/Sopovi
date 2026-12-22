@@ -1,3 +1,4 @@
+import { comparePrice, shownPrice } from "@store/utils/finalPrice"
 import { useEffect, useMemo, useState } from "react"
 import { catalogAPI, searchAPI, orderAPI } from "@store/api"
 import { useStoreMode } from "@store/context/StoreModeContext"
@@ -31,7 +32,7 @@ const toTile = (p) => ({
   ...p,
   image: firstImage(p),
   price: p.displayPrice ?? p.price,
-  mrp: p.mrp ?? p.variants?.[0]?.mrp,
+  mrp: comparePrice(p),
 })
 
 const slugify = (s) => String(s || "").toLowerCase().trim().replace(/\s+/g, "-")
@@ -101,7 +102,7 @@ export default function DesktopHome({ heroBanners = [], categories = [], zoneId,
 
   const deals = useMemo(
     () => products
-      .map((p) => ({ p, off: percentOff(p.price, p.mrp) || 0 }))
+      .map((p) => ({ p, off: percentOff(shownPrice(p), p.mrp) || 0 }))
       .filter((x) => x.off > 0)
       .sort((a, b) => b.off - a.off)
       .map((x) => x.p),

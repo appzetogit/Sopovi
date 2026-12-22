@@ -1,3 +1,4 @@
+import { shownPrice } from "@store/utils/finalPrice"
 import { useState, useMemo, useRef, useEffect, startTransition, useDeferredValue } from "react"
 import { useStoreMode } from "@store/context/StoreModeContext"
 import { channelAvailability } from "@store/utils/channelStock"
@@ -238,12 +239,12 @@ export default function CategoryPage() {
           distance: matchedSeller?.distance || null,
           offer: matchedSeller?.offer || null,
           featuredDish: matchedSeller?.featuredDish || food?.name || null,
-          featuredPrice: matchedSeller?.featuredPrice || Number(food?.price || 0),
+          featuredPrice: matchedSeller?.featuredPrice || shownPrice(food),
           menu: matchedSeller?.menu || null,
           dishId: String(food?.id || food?._id || `${sellerId}-${index}`),
           categoryDish: food,
           categoryDishName: food?.name || "Unnamed Item",
-          categoryDishPrice: Number(food?.price || 0),
+          categoryDishPrice: shownPrice(food),
           categoryDishImage: fallbackImage,
           categoryDishFoodType: food?.foodType || null,
         }

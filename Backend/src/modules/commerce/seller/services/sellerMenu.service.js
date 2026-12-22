@@ -6,15 +6,18 @@ import { Category } from '../../admin/models/category.model.js';
 import { getProductDisplayOtherPrice, getProductDisplayPrice, serializeProductVariants } from '../../admin/services/productVariant.service.js';
 import { restoreExpiredProductAvailability } from './productAvailability.service.js';
 import { channelForFulfilmentMode, parseFulfilmentMode, fulfilmentModeProductFilter } from '../../search/validators/storefront.validator.js';
+import { loadPriceCharges, withFinalPrices } from '../../shared/finalPrice.js';
 import { isSellerApprovedFor, productChannelFields } from '../../shared/channels.js';
 import { productRatingFields } from '../../reviews/services/productReview.service.js';
+import { formatDimensions } from '../../orders/services/shipmentWeight.js';
 
 /** Variants for a menu; on a storefront, those not listed in the channel are dropped. */
 const menuVariants = (product, channel) =>
     serializeProductVariants(product.variants, { product, channel })
         .filter((v) => !channel || v.enabledIn[channel]);
 
-const buildMenuFromProducts = async (products = [], { channel = null, seller = undefined } = {}) => {
+/** `charges` (storefront menus only) adds each item's finalPrice. */
+const buildMenuFromProducts = async (products = [], { channel = null, seller = undefined, charges = null } = {}) => {
     const categoryIds = Array.from(
         new Set(
             (products || [])
@@ -51,7 +54,7 @@ const buildMenuFromProducts = async (products = [], { channel = null, seller = u
             });
         }
 
-        byCategory.get(groupKey).items.push({
+        const item = {
             id: String(product._id),
             _id: product._id,
             categoryId: categoryId || null,
@@ -78,6 +81,7 @@ const buildMenuFromProducts = async (products = [], { channel = null, seller = u
             brand: product.brand || '',
             packSize: product.packSize || '',
             weightGrams: product.weightGrams || null,
+            dimensions: formatDimensions(product.dimensions),
             sku: product.sku || '',
             barcode: product.barcode || '',
             expiryDate: product.expiryDate ?? null,
@@ -92,7 +96,8 @@ const buildMenuFromProducts = async (products = [], { channel = null, seller = u
             preparationTime: product.preparationTime || '',
             createdAt: product.createdAt,
             updatedAt: product.updatedAt
-        });
+        };
+        byCategory.get(groupKey).items.push(charges ? withFinalPrices(item, product.gstRate, charges) : item);
     }
 
     const orderedGroups = Array.from(byCategory.values()).sort((a, b) => {
@@ -168,5 +173,5 @@ export async function getPublicApprovedSellerMenu(sellerIdOrSlug, options = {}) 
         .sort({ createdAt: -1 })
         .limit(2000)
         .lean();
-    return buildMenuFromProducts(products, { channel, seller });
+    return buildMenuFromProducts(products, { channel, seller, charges: await loadPriceCharges() });
 }

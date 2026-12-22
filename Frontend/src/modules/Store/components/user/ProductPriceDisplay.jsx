@@ -1,7 +1,7 @@
+import { shownPrice } from "@store/utils/finalPrice"
 import {
   getProductDiscountPercent,
   getProductDisplayOtherPrice,
-  getProductDisplayPrice,
   hasProductStrikePrice,
   hasProductVariants,
 } from "@store/utils/productVariants"
@@ -79,7 +79,7 @@ export default function ProductPriceDisplay({
   plainClassName = "font-semibold text-gray-900 dark:text-white tabular-nums",
 }) {
   const price = Math.round(
-    priceProp != null ? Number(priceProp) || 0 : getProductDisplayPrice(item),
+    priceProp != null ? Number(priceProp) || 0 : shownPrice(item),
   )
   const otherPrice = Math.round(
     otherPriceProp != null

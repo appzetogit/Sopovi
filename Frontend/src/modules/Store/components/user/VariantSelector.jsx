@@ -1,3 +1,4 @@
+import { shownPrice } from "@store/utils/finalPrice"
 import { motion } from "framer-motion"
 import { Check, Sparkles, ShoppingBag } from "lucide-react"
 import { getProductDiscountPercent } from "@store/utils/productVariants"
@@ -23,7 +24,7 @@ export default function VariantSelector({
 }) {
   if (!Array.isArray(variants) || variants.length === 0) return null
 
-  const prices = variants.map((variant) => Number(variant.price) || 0)
+  const prices = variants.map((variant) => shownPrice(null, variant))
   const minPrice = Math.min(...prices)
 
   return (
@@ -32,7 +33,7 @@ export default function VariantSelector({
         {variants.map((variant, index) => {
           const isSelected = String(selectedVariantId || "") === String(variant.id)
           const accent = getAccentStyles(isSelected)
-          const variantPrice = Number(variant.price) || 0
+          const variantPrice = shownPrice(null, variant)
           const isBestValue = variants.length > 1 && variantPrice === minPrice
           const qtyInCart = typeof getVariantQuantity === "function" ? getVariantQuantity(variant.id) : 0
           const priceDiff = variantPrice - minPrice

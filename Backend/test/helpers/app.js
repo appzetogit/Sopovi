@@ -12,7 +12,9 @@ process.env.JWT_REFRESH_SECRET ||= 'test-refresh-secret';
 // A developer's .env can hold a real courier login. Tests must never book with
 // it, and dotenv leaves a variable alone once it is set, even to ''.
 process.env.SHIPPING_PROVIDER = 'mock';
-for (const key of ['SHIPROCKET_EMAIL', 'SHIPROCKET_PASSWORD', 'SHADOWFAX_API_TOKEN', 'SHADOWFAX_FLASH_API_TOKEN', 'SHADOWFAX_FLASH_WEBHOOK_SECRET']) {
+for (const key of ['SHIPROCKET_EMAIL', 'SHIPROCKET_PASSWORD', 'SHADOWFAX_API_TOKEN', 'SHADOWFAX_FLASH_API_TOKEN', 'SHADOWFAX_FLASH_WEBHOOK_SECRET',
+    // Nor call Google, which bills every lookup.
+    'GOOGLE_MAPS_API_KEY', 'VITE_GOOGLE_MAPS_API_KEY']) {
     process.env[key] = '';
 }
 

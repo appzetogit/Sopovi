@@ -40,7 +40,7 @@ export const config = {
         process.env.OTP_SMS_TEMPLATE
         // DLT template 1007282516644508833 (sender BGADEC): "Welcome to the ##var##
         // powered by Appzeto.Your OTP for registration is ##var##.BGADEC"
-        || 'Welcome to Sopovi powered by Appzeto.Your OTP for registration is {otp}.BGADEC'
+        || 'Welcome to the Sopovi powered by Appzeto.Your OTP for registration is {otp}.BGADEC'
     ),
 
     /**

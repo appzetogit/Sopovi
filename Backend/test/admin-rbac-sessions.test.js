@@ -50,6 +50,8 @@ test('route map: unknown admin paths fall back to super-admin only', () => {
     assert.equal(resolveSectionFromRequest('/driver-registration-fields', 'POST'), 'delivery_management');
     assert.equal(resolveSectionFromRequest('/analytics/daily-metrics', 'GET'), 'dashboard');
     assert.equal(resolveSectionFromRequest('/global-search', 'GET'), ANY_ADMIN);
+    assert.equal(resolveSectionFromRequest('/shipping-settings', 'GET'), SUPER_ADMIN_ONLY);
+    assert.equal(resolveSectionFromRequest('/shipping-settings', 'PUT'), SUPER_ADMIN_ONLY);
 });
 
 test('isAdminSessionLive', () => {

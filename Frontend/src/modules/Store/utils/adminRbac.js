@@ -122,7 +122,7 @@ const ALWAYS_ALLOWED_FOR_SUB_ADMIN = new Set([
   "/profile",
   // Everyone has an approval queue; the server lists only what they may act on.
   "/approvals",
-  // Everyone manages their own password, 2FA and devices.
+  // Everyone manages their own password and devices.
   "/security",
   "/settings",
 ]);

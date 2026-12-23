@@ -1,28 +1,5 @@
 import { useState, useEffect, useRef } from "react"
 import { NavLink, useNavigate, useLocation } from "react-router-dom"
-import {
-  Store,
-  FileText,
-  History,
-  Package,
-  LayoutGrid,
-  Truck,
-  Receipt,
-  MessageSquare,
-  Clock,
-  MapPin,
-  LifeBuoy,
-  LogOut,
-  FileCheck,
-  Star,
-  Edit,
-  Building2,
-  IndianRupee,
-  Info,
-  Compass,
-  Wallet,
-  CreditCard,
-} from "lucide-react"
 import { sellerAPI } from "@store/api"
 import { getCompanyName, getModuleLogoUrl, getCachedSettings, loadBusinessSettings } from "@store/utils/businessSettings"
 import { logoutSellerSession } from "@store/utils/sellerLogout"
@@ -41,50 +18,50 @@ const sections = [
   {
     title: "MAIN",
     items: [
-      { name: "Live orders", path: BASE, icon: FileText, exact: true },
-      { name: "Inventory", path: `${BASE}/inventory`, icon: Package },
-      { name: "Payouts", path: `${BASE}/hub-finance`, icon: Wallet, exact: true },
-      { name: "Explore", path: `${BASE}/explore`, icon: Compass },
+      { name: "Live orders", path: BASE, emoji: "🛎️", exact: true },
+      { name: "Inventory", path: `${BASE}/inventory`, emoji: "📦" },
+      { name: "Payouts", path: `${BASE}/hub-finance`, emoji: "💰", exact: true },
+      { name: "Explore", path: `${BASE}/explore`, emoji: "🧭" },
     ],
   },
   {
     title: "MANAGE OUTLET",
     items: [
-      { name: "Outlet info", path: `${BASE}/outlet-info`, icon: Info },
-      { name: "Outlet timings", path: `${BASE}/outlet-timings`, icon: Clock },
-      { name: "Menu categories", path: `${BASE}/menu-categories`, icon: LayoutGrid },
-      { name: "Offers & Coupons", path: `${BASE}/coupon`, icon: FileCheck },
+      { name: "Outlet info", path: `${BASE}/outlet-info`, emoji: "🏪" },
+      { name: "Outlet timings", path: `${BASE}/outlet-timings`, emoji: "🕒" },
+      { name: "Menu categories", path: `${BASE}/menu-categories`, emoji: "🗂️" },
+      { name: "Offers & Coupons", path: `${BASE}/coupon`, emoji: "🎟️" },
     ],
   },
   {
     title: "SETTINGS",
     items: [
-      { name: "Delivery settings", path: `${BASE}/delivery-settings`, icon: Truck },
-      { name: "Zone setup", path: `${BASE}/zone-setup`, icon: MapPin },
+      { name: "Delivery settings", path: `${BASE}/delivery-settings`, emoji: "🚚" },
+      { name: "Zone setup", path: `${BASE}/zone-setup`, emoji: "📍" },
     ],
   },
   {
     title: "ORDERS",
     items: [
-      { name: "Order history", path: `${BASE}/orders/all`, icon: History },
-      { name: "Complaints", path: `${BASE}/feedback?tab=complaints`, icon: Star },
-      { name: "Reviews", path: `${BASE}/feedback`, icon: MessageSquare, exact: true },
+      { name: "Order history", path: `${BASE}/orders/all`, emoji: "📜" },
+      { name: "Complaints", path: `${BASE}/feedback?tab=complaints`, emoji: "⚠️" },
+      { name: "Reviews", path: `${BASE}/feedback`, emoji: "⭐", exact: true },
     ],
   },
   {
     title: "HELP",
     items: [
-      { name: "Support", path: `${BASE}/help-centre/support`, icon: LifeBuoy },
-      { name: "Share your feedback", path: `${BASE}/share-feedback`, icon: Edit },
+      { name: "Support", path: `${BASE}/help-centre/support`, emoji: "🎧" },
+      { name: "Share your feedback", path: `${BASE}/share-feedback`, emoji: "📝" },
     ],
   },
   {
     title: "FINANCE",
     items: [
-      { name: "Payout", path: `${BASE}/hub-finance`, icon: IndianRupee, exact: true },
-      { name: "Invoices", path: `${BASE}/hub-finance?tab=invoices`, icon: Receipt },
-      { name: "Bank details", path: `${BASE}/update-bank-details`, icon: Building2 },
-      { name: "Subscription", path: `${BASE}/subscription`, icon: CreditCard },
+      { name: "Payout", path: `${BASE}/hub-finance`, emoji: "💸", exact: true },
+      { name: "Invoices", path: `${BASE}/hub-finance?tab=invoices`, emoji: "🧾" },
+      { name: "Bank details", path: `${BASE}/update-bank-details`, emoji: "🏦" },
+      { name: "Subscription", path: `${BASE}/subscription`, emoji: "💳" },
     ],
   },
 ]
@@ -228,7 +205,7 @@ export default function DesktopSidebar() {
             {logoUrl ? (
               <img src={logoUrl} alt="Logo" className="w-full h-full object-cover rounded-xl" />
             ) : (
-              <Store className="w-5 h-5 text-green-600" />
+              <span className="text-xl leading-none" aria-hidden="true">🏪</span>
             )}
           </div>
           <div className="flex flex-col min-w-0">
@@ -263,9 +240,9 @@ export default function DesktopSidebar() {
                       }`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <item.icon
-                          className={`w-4 h-4 shrink-0 ${isActive ? "text-green-600" : "text-gray-400"}`}
-                        />
+                        <span className="w-5 shrink-0 text-center text-base leading-none" aria-hidden="true">
+                          {item.emoji}
+                        </span>
                         <span className={`text-sm truncate ${isActive ? "font-semibold" : "font-medium"}`}>
                           {item.name}
                         </span>
@@ -302,7 +279,7 @@ export default function DesktopSidebar() {
           onClick={onLogout}
           className="w-full flex items-center justify-center gap-2 py-2 text-sm font-medium text-gray-600 hover:text-gray-900 border border-gray-200 rounded-xl hover:bg-gray-50 transition-colors"
         >
-          <LogOut className="w-4 h-4" />
+          <span className="text-base leading-none" aria-hidden="true">🚪</span>
           Logout
         </button>
       </div>

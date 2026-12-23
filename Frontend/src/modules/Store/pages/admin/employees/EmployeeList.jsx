@@ -1,7 +1,7 @@
 import { useExportFilter } from "@store/components/admin/export/pageRequests"
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { KeyRound, LogOut, Plus, Search, Shield, Smartphone, Trash2, ToggleLeft, ToggleRight } from "lucide-react";
+import { KeyRound, LogOut, Plus, Search, Shield, Trash2, ToggleLeft, ToggleRight } from "lucide-react";
 import { toast } from "sonner";
 import { adminAPI } from "@store/api";
 import { useAdminBase } from "@store/components/admin/useAdminPanel";
@@ -140,17 +140,6 @@ export default function EmployeeList() {
       toast.success("Signed out everywhere");
     } catch (err) {
       toast.error(err?.response?.data?.message || "Could not sign them out");
-    }
-  };
-
-  const resetTwoFactor = async (item) => {
-    if (!window.confirm(`Reset two-step sign-in for ${item.name || item.email}? Use this if they lost their phone.`)) return;
-    try {
-      await adminAPI.resetStaffTwoFactor(item._id);
-      toast.success("2FA reset. They set it up again at their next sign-in.");
-      await load();
-    } catch (err) {
-      toast.error(err?.response?.data?.message || "Could not reset 2FA");
     }
   };
 
@@ -297,7 +286,6 @@ export default function EmployeeList() {
                     </span>
                     <span className="text-slate-500">Level {item.level}</span>
                     {!item.isOwner && <span className="rounded bg-slate-50 border border-slate-200 text-slate-600 px-2 py-0.5">{scopeSummary(item.scope)}</span>}
-                    {item.security?.twoFactorEnabled && <span className="rounded bg-emerald-50 text-emerald-700 px-2 py-0.5">2FA on</span>}
                     {!item.isActive && <span className="rounded bg-slate-100 text-slate-600 px-2 py-0.5">Inactive</span>}
                   </div>
                 </div>
@@ -311,11 +299,6 @@ export default function EmployeeList() {
                   {me.isOwner && !item.isOwner && (
                     <button onClick={() => setPasswordFor(item)} title="Set a new password and see it" className="px-3 py-2 border rounded-lg text-sm inline-flex items-center gap-1">
                       <KeyRound className="w-4 h-4" /> Password
-                    </button>
-                  )}
-                  {me.isOwner && item.security?.twoFactorEnabled && (
-                    <button onClick={() => resetTwoFactor(item)} title="They set up two-step sign-in again at their next sign-in" className="px-3 py-2 border rounded-lg text-sm inline-flex items-center gap-1">
-                      <Smartphone className="w-4 h-4" /> Reset 2FA
                     </button>
                   )}
                   <button onClick={() => toggleStatus(item)} className="px-3 py-2 border rounded-lg text-sm inline-flex items-center gap-1">

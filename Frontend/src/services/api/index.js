@@ -334,7 +334,7 @@ export const adminAPI = {
   /** Sign-in step 2 when 2FA must be set up first. */
   loginTwoFactorSetup: (challengeToken, code) =>
     apiClient.post("/auth/admin/login/2fa-setup", { challengeToken, code }, { contextModule: "admin" }),
-  /** My login security: 2FA, signed-in devices (owner: rules and alerts). */
+  /** My login security: signed-in devices (owner: also alerts). */
   // Resellers (Phase 7)
   getResellers: (params = {}) => apiClient.get("/admin/resellers", { params, contextModule: "admin" }),
   getReseller: (id) => apiClient.get(`/admin/resellers/${String(id)}`, { contextModule: "admin" }),
@@ -351,19 +351,13 @@ export const adminAPI = {
   rejectResellerPayout: (id, reason) => apiClient.post(`/admin/resellers/payouts/${String(id)}/reject`, { reason }, { contextModule: "admin" }),
   markResellerPayoutPaid: (id, reference) => apiClient.post(`/admin/resellers/payouts/${String(id)}/paid`, { reference }, { contextModule: "admin" }),
   getMySecurity: () => apiClient.get("/admin/security", { contextModule: "admin" }),
-  beginTwoFactorSetup: () => apiClient.post("/admin/security/2fa/setup", {}, { contextModule: "admin" }),
-  confirmTwoFactorSetup: (code) => apiClient.post("/admin/security/2fa/confirm", { code }, { contextModule: "admin" }),
-  disableTwoFactor: (password, code) => apiClient.post("/admin/security/2fa/disable", { password, code }, { contextModule: "admin" }),
-  regenerateBackupCodes: (code) => apiClient.post("/admin/security/2fa/backup-codes", { code }, { contextModule: "admin" }),
   endMySession: (sid) => apiClient.delete(`/admin/security/sessions/${encodeURIComponent(sid)}`, { contextModule: "admin" }),
   endOtherSessions: () => apiClient.post("/admin/security/sessions/end-others", {}, { contextModule: "admin" }),
-  updateSecuritySettings: (body) => apiClient.put("/admin/security/settings", body ?? {}, { contextModule: "admin" }),
   getSecurityAlerts: (params = {}) => apiClient.get("/admin/security/alerts", { params, contextModule: "admin" }),
   getStaffSessions: (id) => apiClient.get(`/admin/sub-admins/${String(id)}/sessions`, { contextModule: "admin" }),
   forceLogoutStaff: (id) => apiClient.post(`/admin/sub-admins/${String(id)}/force-logout`, {}, { contextModule: "admin" }),
   /** Owner: replaces a staff password. body: { password, mustChange } */
   setStaffPassword: (id, body) => apiClient.post(`/admin/sub-admins/${String(id)}/password`, body, { contextModule: "admin" }),
-  resetStaffTwoFactor: (id) => apiClient.post(`/admin/sub-admins/${String(id)}/reset-2fa`, {}, { contextModule: "admin" }),
   /** POST /auth/admin/forgot-password/request-otp – only accepts registered admin email */
   requestForgotPasswordOtp: (email) =>
     apiClient.post("/auth/admin/forgot-password/request-otp", {

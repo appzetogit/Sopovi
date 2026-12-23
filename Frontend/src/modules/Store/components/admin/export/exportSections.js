@@ -398,7 +398,7 @@ const REPORTS = {
 
 const SYSTEM = {
   "/employees": one("Staff", "/admin/sub-admins", "items", [
-    ["Name", "name"], ["Email", "email"], ["Phone", "phone"], ["Role", "role.name"], ["Level", "level", "number"], ["2-step sign-in", "security.twoFactorEnabled"], ["Active", "isActive"], ["Added on", "createdAt", "date"],
+    ["Name", "name"], ["Email", "email"], ["Phone", "phone"], ["Role", "role.name"], ["Level", "level", "number"], ["Active", "isActive"], ["Added on", "createdAt", "date"],
   ]),
   "/roles": one("Roles", "/admin/roles", "items", [
     ["Role", "name"], ["Details", "description"], ["Level", "level", "number"], ["Staff", "staffCount", "number"], ["Sees log of", say("logScope")],

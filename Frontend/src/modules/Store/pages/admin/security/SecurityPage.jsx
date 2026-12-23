@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { AlertTriangle, KeyRound, LogOut, Monitor, RefreshCw, ShieldCheck, Smartphone } from "lucide-react";
+import { AlertTriangle, KeyRound, LogOut, Monitor, RefreshCw, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { adminAPI } from "@store/api";
 import { clearModuleAuth } from "@store/utils/auth";
-import TwoFactorQr, { BackupCodes } from "@store/components/admin/TwoFactorQr";
 
-// My login security: password, two-step sign-in (authenticator app), signed-in
-// devices. The owner also sets the 2FA rule and sees lockout alerts.
+// My login security: password and signed-in devices. The owner also sees
+// lockout alerts.
 
 const errorMessage = (e, fallback) => e?.response?.data?.message || e?.message || fallback;
 const when = (d) => (d ? new Date(d).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "—");
@@ -29,11 +28,6 @@ export default function SecurityPage() {
   const [alerts, setAlerts] = useState([]);
   // password
   const [pw, setPw] = useState({ current: "", next: "", confirm: "" });
-  // 2FA
-  const [setup, setSetup] = useState(null); // { secret, otpauthUrl }
-  const [code, setCode] = useState("");
-  const [backupCodes, setBackupCodes] = useState([]);
-  const [disable, setDisable] = useState(null); // { password, code }
 
   const load = useCallback(async () => {
     try {
@@ -72,61 +66,6 @@ export default function SecurityPage() {
     }
   };
 
-  const startSetup = async () => {
-    setBusy(true);
-    try {
-      const res = await adminAPI.beginTwoFactorSetup();
-      setSetup(res?.data?.data || null);
-      setCode("");
-    } catch (e) {
-      toast.error(errorMessage(e, "Could not start the setup"));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const confirmSetup = async () => {
-    setBusy(true);
-    try {
-      const res = await adminAPI.confirmTwoFactorSetup(code);
-      setBackupCodes(res?.data?.data?.backupCodes || []);
-      setSetup(null);
-      setCode("");
-      toast.success("Two-step sign-in is on");
-      load();
-    } catch (e) {
-      toast.error(errorMessage(e, "Wrong code"));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const newBackupCodes = async () => {
-    const c = window.prompt("Enter the 6-digit code from your authenticator app");
-    if (!c) return;
-    try {
-      const res = await adminAPI.regenerateBackupCodes(c.trim());
-      setBackupCodes(res?.data?.data?.backupCodes || []);
-      load();
-    } catch (e) {
-      toast.error(errorMessage(e, "Wrong code"));
-    }
-  };
-
-  const turnOff = async () => {
-    setBusy(true);
-    try {
-      await adminAPI.disableTwoFactor(disable.password, disable.code);
-      toast.success("Two-step sign-in is off");
-      setDisable(null);
-      load();
-    } catch (e) {
-      toast.error(errorMessage(e, "Could not turn it off"));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const endSession = async (s) => {
     try {
       await adminAPI.endMySession(s.id);
@@ -148,16 +87,6 @@ export default function SecurityPage() {
     }
   };
 
-  const saveRule = async (body, message) => {
-    try {
-      await adminAPI.updateSecuritySettings(body);
-      toast.success(message);
-      load();
-    } catch (e) {
-      toast.error(errorMessage(e, "Could not save"));
-    }
-  };
-
   if (!data) return <div className="p-6 text-sm text-slate-500">Loading…</div>;
 
   return (
@@ -166,7 +95,7 @@ export default function SecurityPage() {
         <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
           <ShieldCheck className="w-6 h-6 text-indigo-600" /> Login Security
         </h1>
-        <p className="text-sm text-slate-600 mt-1">Your password, two-step sign-in and the devices you're signed in on.</p>
+        <p className="text-sm text-slate-600 mt-1">Your password and the devices you're signed in on.</p>
       </div>
 
       {/* Password */}
@@ -192,69 +121,6 @@ export default function SecurityPage() {
           Change password
         </button>
       </form>
-
-      {/* 2FA */}
-      <div className={card}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-semibold text-slate-900 flex items-center gap-2">
-            <Smartphone className="w-5 h-5 text-slate-500" /> Two-step sign-in (authenticator app)
-          </h2>
-          <span className={`text-xs font-semibold rounded-full px-3 py-1 ${data.twoFactorEnabled ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>
-            {data.twoFactorEnabled ? "On" : "Off"}
-          </span>
-        </div>
-        <p className="text-sm text-slate-600">
-          {data.twoFactorRequired
-            ? "Compulsory for your role: you can't sign in without it."
-            : "Optional for your role. Strongly recommended."}
-          {data.twoFactorEnabled ? ` Backup codes left: ${data.backupCodesLeft}.` : ""}
-        </p>
-
-        <BackupCodes codes={backupCodes} />
-
-        {!data.twoFactorEnabled && !setup && (
-          <button disabled={busy} onClick={startSetup} className={`${btn} bg-indigo-600 text-white`}>
-            Turn on
-          </button>
-        )}
-        {setup && (
-          <div className="space-y-3 border-t border-slate-100 pt-3">
-            <TwoFactorQr otpauthUrl={setup.otpauthUrl} secret={setup.secret} />
-            <div className="flex gap-2 max-w-xs">
-              <input className={input} inputMode="numeric" maxLength={6} placeholder="6-digit code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
-              <button disabled={busy || code.length !== 6} onClick={confirmSetup} className={`${btn} bg-indigo-600 text-white`}>
-                Confirm
-              </button>
-            </div>
-          </div>
-        )}
-        {data.twoFactorEnabled && (
-          <div className="flex flex-wrap gap-2">
-            <button onClick={newBackupCodes} className={`${btn} border border-slate-300 bg-white`}>
-              New backup codes
-            </button>
-            {!data.twoFactorRequired && !disable && (
-              <button onClick={() => setDisable({ password: "", code: "" })} className={`${btn} border border-rose-300 text-rose-700 bg-white`}>
-                Turn off
-              </button>
-            )}
-          </div>
-        )}
-        {disable && (
-          <div className="grid sm:grid-cols-3 gap-2 border-t border-slate-100 pt-3">
-            <input type="password" className={input} placeholder="Your password" value={disable.password} onChange={(e) => setDisable({ ...disable, password: e.target.value })} />
-            <input className={input} placeholder="Code from the app" value={disable.code} onChange={(e) => setDisable({ ...disable, code: e.target.value })} />
-            <div className="flex gap-2">
-              <button disabled={busy} onClick={turnOff} className={`${btn} bg-rose-600 text-white`}>
-                Turn off
-              </button>
-              <button onClick={() => setDisable(null)} className={`${btn} border border-slate-300 bg-white`}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
 
       {/* Devices */}
       <div className={card}>
@@ -298,44 +164,10 @@ export default function SecurityPage() {
       {/* Owner */}
       {data.settings && (
         <div className={card}>
-          <h2 className="font-semibold text-slate-900">Rules for all staff (owner)</h2>
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <div className="text-sm font-medium text-slate-900">Two-step sign-in (2FA) compulsory</div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {data.settings.require2fa !== false
-                  ? "On: you and anyone who can approve something must use 2FA to sign in."
-                  : "Off: nobody is forced. Each person can still turn 2FA on or off for themselves above."}
-              </p>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={data.settings.require2fa !== false}
-              aria-label="Two-step sign-in compulsory"
-              onClick={() => {
-                const next = data.settings.require2fa === false;
-                if (!next && !window.confirm("Turn off compulsory 2FA? Approvers and you will be able to sign in with only a password.")) return;
-                saveRule({ require2fa: next }, next ? "2FA is compulsory again" : "2FA is now optional for everyone");
-              }}
-              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${data.settings.require2fa !== false ? "bg-indigo-600" : "bg-slate-300"}`}
-            >
-              <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${data.settings.require2fa !== false ? "translate-x-5" : "translate-x-0.5"}`} />
-            </button>
-          </div>
-          <label className={`flex items-center gap-3 text-sm ${data.settings.require2fa === false ? "opacity-50" : ""}`}>
-            <input
-              type="checkbox"
-              disabled={data.settings.require2fa === false}
-              checked={Boolean(data.settings.require2faForAll)}
-              onChange={(e) => saveRule({ require2faForAll: e.target.checked }, e.target.checked ? "2FA is now compulsory for all staff" : "2FA is compulsory only for approvers and the owner")}
-            />
-            Also compulsory for every staff member, not only approvers
-          </label>
+          <h2 className="font-semibold text-slate-900">Security alerts (last 7 days)</h2>
           <p className="text-xs text-slate-500">
-            5 wrong passwords or codes lock an account for 15 minutes. To sign someone out or reset their 2FA, use Staff &amp; Sub-Admin IDs.
+            5 wrong passwords lock an account for 15 minutes. To sign someone out, use Staff &amp; Sub-Admin IDs.
           </p>
-          <h3 className="font-semibold text-slate-900 pt-2">Security alerts (last 7 days)</h3>
           {!alerts.length && <p className="text-sm text-slate-500">No lockouts or suspicious sign-ins.</p>}
           <ul className="space-y-1">
             {alerts.map((a) => (

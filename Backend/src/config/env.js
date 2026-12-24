@@ -38,9 +38,10 @@ export const config = {
      */
     otpSmsTemplate: String(
         process.env.OTP_SMS_TEMPLATE
-        // DLT template 1007282516644508833 (sender BGADEC): "Welcome to the ##var##
-        // powered by Appzeto.Your OTP for registration is ##var##.BGADEC"
-        || 'Welcome to the Sopovi powered by Appzeto.Your OTP for registration is {otp}.BGADEC'
+        // DLT template 1077104580057767222 (sender BGADPL): "Welcome to ##var##, powered by
+        // ##var##. Your OTP for registration ##var##. This OTP is valid for 10 minutes.
+        // Please do not share it with anyone.BGADPL"
+        || 'Welcome to Sopovi, powered by Appzeto. Your OTP for registration {otp}. This OTP is valid for 10 minutes. Please do not share it with anyone.BGADPL'
     ),
 
     /**
@@ -65,19 +66,23 @@ export const config = {
     otpExpiry: process.env.OTP_EXPIRY || '5m',
     otpMaxAttempts: Number(process.env.OTP_MAX_ATTEMPTS || 5),
     otpExpiryMinutes: Number(process.env.OTP_EXPIRY_MINUTES || 10),
-    otpExpirySeconds: Number(process.env.OTP_EXPIRY_SECONDS || 300),
+    // The SMS tells people 10 minutes.
+    otpExpirySeconds: Number(process.env.OTP_EXPIRY_SECONDS || 600),
     otpRateLimit: Number(process.env.OTP_RATE_LIMIT || 3),
     otpRateWindow: Number(process.env.OTP_RATE_WINDOW || 600),
     useDefaultOtp: process.env.USE_DEFAULT_OTP === 'true',
     /**
-     * Store-review demo logins: these numbers (last 10 digits, comma separated)
-     * always sign in with the fixed code 1234 and get no SMS, even when real
-     * OTPs are on for everyone else. Keep the list to review accounts only.
+     * Demo logins: these numbers sign in with the fixed code 1234 and get no
+     * SMS, even when real OTPs are on. Each entry is panel:number, with panel
+     * user, seller or delivery, and works in that panel only. Anyone who knows
+     * the number can sign in to that account, so list demo accounts only.
      */
-    reviewLoginPhones: String(process.env.REVIEW_LOGIN_PHONES ?? '9301988718')
+    reviewLoginPhones: String(process.env.REVIEW_LOGIN_PHONES || '')
         .split(',')
-        .map((p) => p.replace(/\D/g, '').slice(-10))
-        .filter((p) => p.length === 10),
+        .map((entry) => entry.trim().toLowerCase().split(':'))
+        .map(([role, phone]) => [role, String(phone || '').replace(/\D/g, '').slice(-10)])
+        .filter(([role, phone]) => ['user', 'seller', 'delivery'].includes(role) && phone.length === 10)
+        .map(([role, phone]) => `${role}:${phone}`),
 
     // MSG91
     msg91AuthKey: process.env.MSG91_AUTH_KEY,
@@ -89,8 +94,8 @@ export const config = {
     smsIndiaHubPassword: process.env.SMS_INDIA_HUB_PASSWORD,
     smsApiKey: process.env.SMS_INDIA_HUB_API_KEY,
     smsPeId: process.env.SMS_INDIA_HUB_PE_ID || '1001164203633432409',
-    smsSenderId: process.env.SMS_INDIA_HUB_SENDER_ID || 'BGADEC',
-    smsDltTemplateId: process.env.SMS_INDIA_HUB_DLT_TEMPLATE_ID || '1007282516644508833',
+    smsSenderId: process.env.SMS_INDIA_HUB_SENDER_ID || 'BGADPL',
+    smsDltTemplateId: process.env.SMS_INDIA_HUB_DLT_TEMPLATE_ID || '1077104580057767222',
 
     // Rate limiting
     rateLimitEnabled: process.env.RATE_LIMIT_ENABLED !== 'false',

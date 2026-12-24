@@ -35,8 +35,8 @@ let phoneSeq = 0;
 const nextPhone = () => `98765${String(++phoneSeq).padStart(5, '0')}`;
 
 /** Seeds a valid OTP so login can be driven without the per-phone request limit. */
-const seedOtp = (phone) => m.Otp.findOneAndUpdate(
-    { phone },
+const seedOtp = (phone, role) => m.Otp.findOneAndUpdate(
+    { phone: `${role}:${phone}` },
     { $set: { otp: '1234', expiresAt: new Date(Date.now() + 60_000), attempts: 0 } },
     { upsert: true },
 );
@@ -50,7 +50,7 @@ const newSeller = async () => {
 };
 
 const sellerLogin = async (phone, fcmToken, platform = 'mobile') => {
-    await seedOtp(phone);
+    await seedOtp(phone, 'seller');
     const res = await m.auth.verifySellerOtpAndLogin(phone, '1234', fcmToken, platform);
     assert.ok(res.accessToken, 'seller login issued tokens');
     return res;
@@ -104,9 +104,9 @@ test('concurrent seller logins each get their own slot', async () => {
 
 test('USER and DELIVERY_PARTNER stay single-device', async () => {
     const userPhone = nextPhone();
-    await seedOtp(userPhone);
+    await seedOtp(userPhone, 'user');
     const u1 = await m.auth.verifyUserOtpAndLogin(userPhone, '1234', undefined, undefined, undefined, 'Ann');
-    await seedOtp(userPhone);
+    await seedOtp(userPhone, 'user');
     const u2 = await m.auth.verifyUserOtpAndLogin(userPhone, '1234', undefined, undefined, undefined, 'Ann');
     assert.equal((await me(u1.accessToken)).status, 401);
     assert.equal((await refresh(u1.refreshToken)).status, 401);
@@ -115,9 +115,9 @@ test('USER and DELIVERY_PARTNER stay single-device', async () => {
 
     const dpPhone = nextPhone();
     await db.collection('delivery_partners').insertOne({ name: 'Rider', phone: dpPhone, status: 'approved', tokenVersion: 0 });
-    await seedOtp(dpPhone);
+    await seedOtp(dpPhone, 'delivery');
     const d1 = await m.auth.verifyDeliveryOtpAndLogin(dpPhone, '1234');
-    await seedOtp(dpPhone);
+    await seedOtp(dpPhone, 'delivery');
     const d2 = await m.auth.verifyDeliveryOtpAndLogin(dpPhone, '1234');
     assert.ok(d1.accessToken && d2.accessToken, 'delivery logins issued tokens');
     assert.equal((await me(d1.accessToken)).status, 401);

@@ -36,7 +36,19 @@ test('sends over https with the approved template text', async () => {
     assert.equal(url.protocol, 'https:');
     assert.equal(url.searchParams.get('number'), '919123456789');
     assert.equal(url.searchParams.get('password'), 'p#1 &x');
-    assert.equal(url.searchParams.get('text'), `Welcome to the Sopovi powered by Appzeto.Your OTP for registration is ${otp}.BGADEC`);
+    assert.equal(url.searchParams.get('text'), `Welcome to Sopovi, powered by Appzeto. Your OTP for registration ${otp}. This OTP is valid for 10 minutes. Please do not share it with anyone.BGADPL`);
+});
+
+test('an API key alone is enough: approved sender, template and text; the code lasts the 10 minutes the SMS says', async () => {
+    Object.assign(config, { smsIndiaHubUsername: '', smsIndiaHubPassword: '', smsApiKey: 'test-key' });
+    const otp = await createOrUpdateOtp('9123456789');
+    const q = calls[0].searchParams;
+    assert.equal(calls[0].pathname, '/api/mt/SendSMS');
+    assert.deepEqual([q.get('APIKey'), q.get('user'), q.get('senderid'), q.get('number'), q.get('DLTTemplateId'), q.get('PEId')], ['test-key', null, 'BGADPL', '919123456789', '1077104580057767222', '1001164203633432409']);
+    assert.ok(q.get('text').includes(` ${otp}. This OTP is valid for 10 minutes.`));
+    const { Otp } = await import('../src/core/otp/otp.model.js');
+    const left = (await Otp.findOne({ phone: '9123456789' }).lean()).expiresAt - Date.now();
+    assert.ok(left > 595_000 && left <= 600_000);
 });
 
 test('a failed SMS is reported, never shown as sent', async () => {

@@ -90,37 +90,24 @@ export const sendSmsViaIndiaHub = async (phone, otp) => {
         // Must match the DLT-registered template exactly; see config.otpSmsTemplate.
         const message = config.otpSmsTemplate.replace('{otp}', otp);
 
-        // SMS India Hub HTTP GET API — query param names are case-sensitive per SOP.
-        // With a panel username + password use /api/mt/SendSMS; otherwise the legacy APIKey endpoint.
-        let url;
-        if (hasPanelLogin) {
-            url = new URL('https://cloud.smsindiahub.in/api/mt/SendSMS');
-            url.searchParams.append('user', config.smsIndiaHubUsername);
-            url.searchParams.append('password', config.smsIndiaHubPassword);
-            url.searchParams.append('senderid', config.smsSenderId);
-            url.searchParams.append('channel', 'Trans');
-            url.searchParams.append('DCS', '0');
-            url.searchParams.append('flashsms', '0');
-            url.searchParams.append('number', msisdn);
-            url.searchParams.append('text', message);
-            url.searchParams.append('DLTTemplateId', config.smsDltTemplateId);
-            url.searchParams.append('PEId', config.smsPeId);
-            url.searchParams.append('route', '0');
-        } else {
-            url = new URL('https://cloud.smsindiahub.in/vendorsms/pushsms.aspx');
-            url.searchParams.append('APIKey', config.smsApiKey);
-            url.searchParams.append('sid', config.smsSenderId);
-            url.searchParams.append('msisdn', msisdn);
-            url.searchParams.append('msg', message);
-            url.searchParams.append('gwid', '2');
-            url.searchParams.append('fl', '0');
-            if (config.smsIndiaHubUsername) {
-                url.searchParams.append('uname', config.smsIndiaHubUsername);
-            }
-            if (config.smsDltTemplateId) {
-                url.searchParams.append('DLT_TE_ID', config.smsDltTemplateId);
-            }
-        }
+        // Signed in with the panel login, or with the API key alone. The older
+        // /vendorsms/pushsms.aspx refuses approved templates ("Invalid template text").
+        const url = new URL('https://cloud.smsindiahub.in/api/mt/SendSMS');
+        const params = {
+            ...(hasPanelLogin
+                ? { user: config.smsIndiaHubUsername, password: config.smsIndiaHubPassword }
+                : { APIKey: config.smsApiKey }),
+            senderid: config.smsSenderId,
+            channel: 'Trans',
+            DCS: '0',
+            flashsms: '0',
+            number: msisdn,
+            text: message,
+            DLTTemplateId: config.smsDltTemplateId,
+            PEId: config.smsPeId,
+            route: '0',
+        };
+        for (const [name, value] of Object.entries(params)) url.searchParams.append(name, value);
 
         logger.info(`[SMS] Sending OTP to ${msisdn} via SMS India Hub...`);
         const response = await fetch(url.toString(), { signal: AbortSignal.timeout(SMS_TIMEOUT_MS) });
@@ -173,19 +160,21 @@ export const sendSmsOtp = async (phone, otp) => {
  * for email sign-in) and delivers it. `deliver(key, otp)` replaces the SMS sender;
  * it may throw to report that the code could not be sent.
  */
-/** True for a store-review demo number (config.reviewLoginPhones), never for email keys. */
-export const isReviewLoginPhone = (key) => {
-    const raw = String(key || '');
-    if (!raw || raw.startsWith('email:')) return false;
-    const last10 = raw.replace(/\D/g, '').slice(-10);
-    return last10.length === 10 && (config.reviewLoginPhones || []).includes(last10);
+/** True for a demo login (config.reviewLoginPhones) in its own panel. */
+export const isReviewLoginPhone = (phone, role) => {
+    const last10 = String(phone || '').replace(/\D/g, '').slice(-10);
+    return Boolean(role) && last10.length === 10 && (config.reviewLoginPhones || []).includes(`${role}:${last10}`);
 };
 
-export const createOrUpdateOtp = async (phone, { deliver, realOnly = false } = {}) => {
+/** A code asked for in one panel must not open another panel's account on the same number. */
+const otpKey = (phone, role) => (role ? `${role}:${phone}` : phone);
+
+export const createOrUpdateOtp = async (phone, { deliver, realOnly = false, role = '' } = {}) => {
+    const key = otpKey(phone, role);
     // realOnly: never the fixed test code (email sign-in must always send a real one).
-    const reviewLogin = !realOnly && isReviewLoginPhone(phone);
+    const reviewLogin = !realOnly && isReviewLoginPhone(phone, role);
     const useTestCode = (config.useDefaultOtp && !realOnly) || reviewLogin;
-    const existing = await Otp.findOne({ phone });
+    const existing = await Otp.findOne({ phone: key });
     const now = new Date();
 
     // Rate Limiting Logic
@@ -209,7 +198,7 @@ export const createOrUpdateOtp = async (phone, { deliver, realOnly = false } = {
     if (useTestCode) {
         otp = '1234';
         logger.info(reviewLogin
-            ? `Store-review login – fixed OTP for phone ${phone}`
+            ? `Demo login – fixed OTP for phone ${phone}`
             : `Default OTP mode enabled – OTP is ${otp} for phone ${phone}`);
     } else {
         otp = generateOtpCode();
@@ -234,7 +223,7 @@ export const createOrUpdateOtp = async (phone, { deliver, realOnly = false } = {
         await existing.save();
     } else {
         await Otp.create({ 
-            phone, 
+            phone: key, 
             otp, 
             expiresAt,
             requestCount: 1,
@@ -252,8 +241,8 @@ export const createOrUpdateOtp = async (phone, { deliver, realOnly = false } = {
     return otp;
 };
 
-export const verifyOtp = async (phone, otp) => {
-    const record = await Otp.findOne({ phone });
+export const verifyOtp = async (phone, otp, { role = '' } = {}) => {
+    const record = await Otp.findOne({ phone: otpKey(phone, role) });
     if (!record) {
         return { valid: false, reason: 'OTP not found' };
     }

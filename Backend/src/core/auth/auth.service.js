@@ -147,7 +147,7 @@ export const requestUserOtp = async (phone) => {
     throw new ValidationError("Phone is required");
   }
 
-  const otp = await createOrUpdateOtp(phone);
+  const otp = await createOrUpdateOtp(phone, { role: "user" });
   // Only the fixed test code (USE_DEFAULT_OTP) is ever returned; a real OTP goes by SMS only.
   const shouldExposeOtp = config.useDefaultOtp;
   return shouldExposeOtp ? { otp } : {};
@@ -164,7 +164,7 @@ export const verifyUserOtpAndLogin = async (
   console.log(
     `[FCM-LOGIN] User login platform received: rawPlatform=${String(platform ?? "") || "<empty>"}, hasToken=${Boolean(fcmToken)}`,
   );
-  const result = await verifyOtp(phone, otp);
+  const result = await verifyOtp(phone, otp, { role: "user" });
 
   if (!result.valid) {
     throw new AuthError(result.reason || "OTP verification failed");
@@ -510,7 +510,7 @@ export const requestSellerOtp = async (phone) => {
   if (!phone) {
     throw new ValidationError("Phone is required");
   }
-  const otp = await createOrUpdateOtp(phone);
+  const otp = await createOrUpdateOtp(phone, { role: "seller" });
   // Only the fixed test code (USE_DEFAULT_OTP) is ever returned; a real OTP goes by SMS only.
   const shouldExposeOtp = config.useDefaultOtp;
   return shouldExposeOtp ? { otp } : {};
@@ -520,7 +520,7 @@ export const verifySellerOtpAndLogin = async (phone, otp, fcmToken, platform) =>
   console.log(
     `[FCM-LOGIN] Seller login platform received: rawPlatform=${String(platform ?? "") || "<empty>"}, hasToken=${Boolean(fcmToken)}`,
   );
-  const result = await verifyOtp(phone, otp);
+  const result = await verifyOtp(phone, otp, { role: "seller" });
   if (!result.valid) {
     throw new AuthError(result.reason || "OTP verification failed");
   }
@@ -628,7 +628,7 @@ export const requestDeliveryOtp = async (phone) => {
   if (!phone) {
     throw new ValidationError("Phone is required");
   }
-  const otp = await createOrUpdateOtp(phone);
+  const otp = await createOrUpdateOtp(phone, { role: "delivery" });
   // Only the fixed test code (USE_DEFAULT_OTP) is ever returned; a real OTP goes by SMS only.
   const shouldExposeOtp = config.useDefaultOtp;
   return shouldExposeOtp ? { otp } : {};
@@ -643,7 +643,7 @@ export const verifyDeliveryOtpAndLogin = async (phone, otp, fcmToken, platform) 
   console.log(
     `[FCM-LOGIN] Delivery login platform received: rawPlatform=${String(platform ?? "") || "<empty>"}, hasToken=${Boolean(fcmToken)}`,
   );
-  const result = await verifyOtp(phone, otp);
+  const result = await verifyOtp(phone, otp, { role: "delivery" });
   if (!result.valid) {
     throw new AuthError(result.reason || "OTP verification failed");
   }

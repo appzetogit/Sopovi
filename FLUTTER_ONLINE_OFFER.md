@@ -15,10 +15,11 @@
 The server does all the maths. The app sends the chosen payment method, shows the lines it
 gets back, and opens Razorpay with the amount from the server.
 
-> **Live has these fields since 24 Dec 2026** (`https://sopovi.com/api/v1`); staging does not.
-> Online payment is not switched on there yet, so today `OfferOnline` is `0` and `onlineOffer`
-> is `null`. The offer appears by itself once the owner adds the Razorpay keys. The app must
-> also work when the fields are missing (section 8).
+> **Status on live, 24 Dec 2026** (`https://sopovi.com/api/v1`): the server code is released,
+> but **online payment is off because the Razorpay keys are not added yet**. So today
+> `payments.online` is `false`, `OfferOnline` is `0` and `onlineOffer` is `null`. That is the
+> correct answer, not an error in the app. Everything appears by itself once the owner adds
+> the keys. Staging does not have these fields. Your live report is answered in section 11.
 
 This touches only the **customer app**. The seller and delivery apps do not change.
 
@@ -27,12 +28,14 @@ tokens. Every path below is under `/api/v1` and needs the customer's token.
 
 **The short version**
 
-1. Send `paymentMethod` in every bill request, and ask for the bill again when the customer
+1. Show only the payment options that are on: `payments` in `GET /settings/business`
+   (section 4).
+2. Send `paymentMethod` in every bill request, and ask for the bill again when the customer
    changes the method.
-2. Show a line "Online payment offer −₹30" when `OfferOnline` is more than 0.
-3. Show the offer next to the "Pay online" option, from `onlineOffer`.
-4. Send the `OfferOnline` you showed when placing the order, and handle the 409 answer.
-5. Never subtract ₹30 in the app, and never write "30" in the code. The admin can change
+3. Show a line "Online payment offer −₹30" when `OfferOnline` is more than 0.
+4. Show the offer next to the "Pay online" option, from `onlineOffer`.
+5. Send the `OfferOnline` you showed when placing the order, and handle the 409 answer.
+6. Never subtract ₹30 in the app, and never write "30" in the code. The admin can change
    the amount, set a minimum order or turn the offer off at any time.
 
 ---
@@ -41,7 +44,8 @@ tokens. Every path below is under `/api/v1` and needs the customer's token.
 
 ```mermaid
 flowchart TD
-    A[Customer opens cart] --> B["POST /orders/checkout/calculate<br/>with paymentMethod"]
+    A[Customer opens cart] --> P["GET /settings/business<br/>show the options that are on"]
+    P --> B["POST /orders/checkout/calculate<br/>with paymentMethod"]
     B --> C[Show bill and onlineOffer]
     C --> D{Customer changes<br/>payment method?}
     D -- Yes --> B
@@ -179,7 +183,38 @@ way. The answer is in `data.pricing`, the amount to pay is called `total`, and `
 
 ## 4. What to show in the cart
 
-**Bill**
+### Which payment options
+
+```http
+GET /settings/business
+```
+
+No token needed. In `data`:
+
+```json
+{ "payments": { "online": false, "cashOnDelivery": true } }
+```
+
+| Field | `true` | `false` |
+| --- | --- | --- |
+| `payments.online` | Show "Pay online" | Hide it. The server refuses online orders |
+| `payments.cashOnDelivery` | Show "Cash on Delivery" | Hide it. The server refuses cash orders |
+
+- `online` is `true` only when the admin has it on **and** the Razorpay keys are on the server.
+  (Before the fix of 24 Dec it ignored the keys and wrongly said `true`.)
+- The same response also has `paymentSwitches`. That is the admin's raw setting and can be
+  empty: do not use it.
+- Read it each time the cart opens. Do not save it on the phone: the admin can change it at
+  any time.
+- If the selected option is no longer on, select one that is, and ask for the bill again.
+- If `payments` is missing or the request fails, show both options. The server still checks
+  when the order is placed.
+- The two calls answer different questions: `payments.online` says whether customers can pay
+  online, `onlineOffer` says whether there is an offer. **Online payment can be on with
+  `onlineOffer: null`** (the admin switched the offer off). Then still show "Pay online",
+  without offer text.
+
+### The bill
 
 ```
 Item total                    ₹1100.00
@@ -193,7 +228,7 @@ Coins                         −₹…        only when coinsDiscount > 0
 To pay                        ₹1331.50   grandTotal, as sent
 ```
 
-**Payment options**
+### Offer text on the payment option
 
 | Case | Text on "Pay online" |
 | --- | --- |
@@ -293,8 +328,19 @@ No order was placed and nothing was charged. Show `message`, ask for the bill ag
 the customer confirm the new total. **Do not place the order again automatically.** Check
 `data.reason`, not only the 409 code, because other problems also use 409.
 
-**Online payment not available: `400`**, "Online payment is not available right now. Please
-choose Cash on Delivery." Show `message`. In this state `onlineOffer` is `null`.
+**Payment option not available: `400`**
+
+| Sent | `message` |
+| --- | --- |
+| `razorpay` while online is off | "Online payment is not available right now. Please choose Cash on Delivery." |
+| `cash` while cash is off | "Cash on Delivery is not available right now. Please pay online." |
+
+No order was placed. Show `message`, read `GET /settings/business` again and update the
+options. The texts can change, so do not compare them in code.
+
+**No `razorpay` object in the `201` answer** to an online order: do not open Razorpay and do not
+show "Order placed". Show "Online payment could not be started" and let the customer choose
+another method.
 
 ---
 
@@ -346,6 +392,17 @@ class OnlineOffer {
   String? get label => eligible ? title : (reason.isEmpty ? null : reason);
 }
 
+class PaymentOptions {
+  final bool online;
+  final bool cashOnDelivery;
+
+  /// `business` is `data` of GET /settings/business. A missing value counts as on:
+  /// the server checks again when the order is placed.
+  PaymentOptions.fromBusiness(Map<String, dynamic> business)
+      : online = business['payments']?['online'] != false,
+        cashOnDelivery = business['payments']?['cashOnDelivery'] != false;
+}
+
 class CheckoutBill {
   final double grandTotal;
   final double offerOnline;       // 0 when missing: older server or no offer
@@ -387,7 +444,14 @@ try {
     'paymentMethod': paymentMethod,
     'OfferOnline': bill.offerOnline,
   });
-  if (paymentMethod == 'razorpay') openRazorpay(data['razorpay']);
+  if (paymentMethod == 'razorpay') {
+    final rz = data['razorpay'];
+    if (rz == null) {
+      showMessage('Online payment could not be started. Please choose another method.');
+      return;
+    }
+    openRazorpay(rz);
+  }
 } on ApiException catch (e) {
   showMessage(e.message);
   if (e.statusCode == 409 && e.data?['reason'] == 'online_offer_changed') {
@@ -410,6 +474,7 @@ update so both amounts match.
 
 ## 10. Checklist
 
+- [ ] "Pay online" and "Cash on Delivery" follow `payments` from `GET /settings/business`.
 - [ ] `paymentMethod` is sent in every bill request, and the bill loads again when it changes.
 - [ ] The pay button is disabled while the bill is loading.
 - [ ] The line "Online payment offer" shows only when `OfferOnline > 0`, apart from the coupon.
@@ -437,3 +502,40 @@ update so both amounts match.
 | 11 | Close Razorpay, then retry | Same amount as before |
 | 12 | Pay online | Razorpay amount = `grandTotal` = total in order details |
 | 13 | Open an order from before this change | Opens normally, no offer line |
+| 14 | `payments.online` is `false` (live today) | "Pay online" is hidden, cash is selected, cash orders work |
+| 15 | Online payment on, offer off in admin | "Pay online" is shown without offer text |
+| 16 | Online payment is switched off while the cart is open, then place an online order | 400, message, options are updated, no order |
+
+Case 14 can be tested on live now. The cases that pay online need the Razorpay keys.
+
+---
+
+## 11. Answers to the live report of 24 Dec 2026
+
+**Report:** `razorpay` was sent, `onlineOfferAmount` was 30 and the minimum 11, the items were
+₹548.90, and the server still answered `OfferOnline: 0`, `onlineOffer: null`, total 700.40.
+
+**Cause:** the Razorpay keys are not on the live server. Without them nobody can pay online, so
+no offer is sent. The app's request was correct and needs no change for this.
+
+| Question | Answer |
+| --- | --- |
+| Which condition returns `null`? | Any one of: Razorpay keys missing (**this case**), online payment off in admin, offer amount empty or 0 |
+| Why did `payments.online` say `true`? | A server mistake: it looked only at the admin switch. Fixed on live on 24 Dec; it now says `false` |
+| Is the offer code fully on live? | Yes, since 4:42 PM that day, and all server processes were restarted after it |
+| Are old settings used for the bill? | No. The amount and minimum are read from the database for every bill, without a restart |
+| Is `paymentMethod` dropped on the way? | No, it reaches the offer calculation |
+
+The same bill was calculated on the server with placeholder keys, used only inside that check.
+The offer part matched the "expected answer" in the report:
+
+| `paymentMethod` | `OfferOnline` | `onlineOffer` | To pay |
+| --- | --- | --- | --- |
+| `razorpay` | 30 | sent, `eligible: true` | 670.40 |
+| `cash`, `wallet`, not sent | 0 | sent, `eligible: true` | 700.40 |
+
+**When the keys are added** the owner will tell you. Check these first, then run section 10:
+
+1. `GET /settings/business` gives `payments.online: true`.
+2. The bill with `razorpay` has `OfferOnline` above 0, if the cart reaches the minimum order.
+3. A small real order: Razorpay asks for exactly `grandTotal`.

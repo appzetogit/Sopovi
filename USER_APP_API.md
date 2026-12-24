@@ -45,7 +45,7 @@ show the out-of-zone screen.
 | GET | `/content/landing/settings/public` | — | Which home sections are on |
 | GET | `/content/pages/:key` | — | CMS page (about, terms, privacy, refund, shipping, cancellation, help) |
 | GET | `/content/referral-settings` | — | Referral rewards to show |
-| GET | `/settings/business` | — | Company name, logo, support email and phone |
+| GET | `/settings/business` | — | Company name, logo, support email and phone; `payments.online` / `payments.cashOnDelivery`: the ways to pay to offer at checkout |
 | GET | `/settings/fees` | — | Delivery / platform fee rules (display only; the server prices orders) |
 | GET | `/settings/features` | — | Feature flags |
 | GET | `/settings/cashback` | — | Cashback rules |

@@ -196,8 +196,10 @@ export async function getBusinessSettings(req, res, next) {
             payload.firebaseServiceAccount = describeServiceAccount(withSecret?.firebaseServiceAccount);
         }
 
-        // Which ways to pay checkout offers, as checkout applies them.
-        payload.payments = await getPaymentSwitches();
+        // Which ways to pay checkout offers, as checkout applies them: without
+        // the Razorpay keys it refuses online payment whatever the switch says.
+        const switches = await getPaymentSwitches();
+        payload.payments = { ...switches, online: switches.online && isRazorpayConfigured() };
         return sendResponse(res, 200, 'Business settings fetched successfully', payload);
     } catch (error) {
         next(error);

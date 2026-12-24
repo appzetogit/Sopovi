@@ -2,8 +2,26 @@
  * ONLINE_PAYMENTS_ENABLED=false (only test keys configured): checkout offers
  * cash on delivery only, and an online checkout is refused with a clear message.
  */
-import { test, before, after, afterEach } from 'node:test';
+import { test, before, after, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
+
+const rz = { configured: true };
+const unused = async () => { throw new Error('not in tests'); };
+mock.module(new URL('../src/modules/commerce/orders/helpers/razorpay.helper.js', import.meta.url).href, {
+    namedExports: {
+        isRazorpayConfigured: () => rz.configured,
+        getRazorpayKeyId: () => (rz.configured ? 'rzp_test_key' : ''),
+        getRazorpayInstance: () => null,
+        createRazorpayOrder: unused,
+        fetchRazorpayOrder: unused,
+        createPaymentLink: unused,
+        fetchRazorpayPaymentLink: unused,
+        fetchRazorpayPayment: unused,
+        verifyPaymentSignature: () => false,
+        verifyWebhookSignature: () => false,
+        initiateRazorpayRefund: unused,
+    },
+});
 
 const { startApp, stopApp, tokenFor, call, ok } = await import('./helpers/app.js');
 const { clearPaymentSwitchCache } = await import('../src/core/payments/paymentSwitches.js');
@@ -25,6 +43,7 @@ before(async () => {
 after(stopApp);
 
 afterEach(async () => {
+    rz.configured = true;
     delete process.env.ONLINE_PAYMENTS_ENABLED;
     await db.collection('businesssettings').updateMany({}, { $unset: { paymentSwitches: '' } });
     clearPaymentSwitchCache();
@@ -38,6 +57,17 @@ test('business settings say which ways to pay are on', async () => {
     delete process.env.ONLINE_PAYMENTS_ENABLED;
     const on = ok(await call('GET', '/settings/business'), 'settings');
     assert.equal(on.payments.online, true);
+});
+
+test('online payment is reported off while the Razorpay keys are missing; the admin switch is untouched', async () => {
+    rz.configured = false;
+    const settings = ok(await call('GET', '/settings/business'), 'settings');
+    assert.deepEqual(settings.payments, { online: false, cashOnDelivery: true });
+    const panel = ok(await call('GET', '/admin/payment-settings', { as: adminToken }), 'panel');
+    assert.deepEqual([panel.online, panel.gateway.configured], [true, false]);
+
+    rz.configured = true;
+    assert.equal(ok(await call('GET', '/settings/business'), 'settings').payments.online, true, 'comes back by itself with the keys');
 });
 
 test('an online checkout is refused while online payment is off', async () => {

@@ -28,6 +28,7 @@ import {
     isRazorpayConfigured,
     verifyPaymentSignature,
 } from '../helpers/razorpay.helper.js';
+import { assertOnlineOfferUnchanged, quoteOnlineOffer } from './onlineOffer.js';
 import { cashOnDeliveryEnabled, onlinePaymentsEnabled } from '../../../../core/payments/paymentSwitches.js';
 import { UserCart } from '../../user/models/userCart.model.js';
 import { claimFirstOrder, releaseFirstOrderClaim, recordPaymentFingerprint } from './firstOrderGuard.service.js';
@@ -154,13 +155,26 @@ export async function calculateCheckoutPricing(userId, dto = {}) {
         }),
     );
 
-    const { gstRate } = await loadActiveFeeSettings();
-    const fallbackRate = Number(gstRate || 0);
+    const feeSettings = await loadActiveFeeSettings();
+    const fallbackRate = Number(feeSettings.gstRate || 0);
     const couponCode = appliedCoupon?.code || null;
-    const afterCoupon = stores.map((s, i) =>
+    const beforeOffer = stores.map((s, i) =>
         applyCheckoutShare(s.base, s.items, { couponShare: couponShares[i], fallbackRate, couponCode }));
 
-    // Coins, capped against the cart after the coupon, shared the same way.
+    // The online payment offer: once for the cart, shared by what each store's order comes to.
+    const { OfferOnline, onlineOffer } = await quoteOnlineOffer(feeSettings, {
+        paymentMethod: dto.paymentMethod,
+        goods: round2(beforeOffer.reduce((sum, p) => sum + p.subtotal - p.discount, 0)),
+        payable: round2(beforeOffer.reduce((sum, p) => sum + p.total, 0)),
+    });
+    const offerShares = shareByWeight(OfferOnline, beforeOffer.map((p) => p.total));
+    const afterCoupon = OfferOnline > 0
+        ? stores.map((s, i) => applyCheckoutShare(s.base, s.items, {
+            couponShare: couponShares[i], onlineOfferShare: offerShares[i], fallbackRate, couponCode,
+        }))
+        : beforeOffer;
+
+    // Coins, capped against the cart after the coupon and offer, shared the same way.
     let coinsUsed = 0;
     let coinsDiscount = 0;
     const requested = Math.max(0, Math.floor(Number(dto.coins) || 0));
@@ -178,6 +192,7 @@ export async function calculateCheckoutPricing(userId, dto = {}) {
         const coins = coinShares[i];
         const pricing = applyCheckoutShare(s.base, s.items, {
             couponShare: couponShares[i],
+            onlineOfferShare: offerShares[i],
             coinsDiscount: round2(coins * coinValue),
             fallbackRate,
             couponCode,
@@ -188,6 +203,7 @@ export async function calculateCheckoutPricing(userId, dto = {}) {
             resolvedItems: s.items,
             pricing,
             couponShare: couponShares[i],
+            onlineOfferShare: pricing.OfferOnline,
             coinsUsed: coins,
             coinsDiscount: pricing.coinsDiscount,
         };
@@ -205,6 +221,8 @@ export async function calculateCheckoutPricing(userId, dto = {}) {
         couponCode: couponTotal > 0 ? couponCode : null,
         appliedCoupon: couponTotal > 0 ? appliedCoupon : null,
         couponRefusal,
+        OfferOnline: sum('OfferOnline'),
+        onlineOffer,
         coinsUsed,
         coinsDiscount,
         grandTotal: sum('total'),
@@ -255,7 +273,8 @@ export async function createSplitCheckout(userId, dto = {}) {
         throw new ValidationError('Cash on Delivery is not available right now. Please pay online.');
     }
 
-    const quote = await calculateCheckoutPricing(userId, { ...dto, deliveryAddress });
+    const quote = await calculateCheckoutPricing(userId, { ...dto, paymentMethod, deliveryAddress });
+    assertOnlineOfferUnchanged(dto.OfferOnline, quote.OfferOnline);
     const checkoutId = generateCheckoutId();
     const checkout = await Checkout.create({
         checkoutId,
@@ -270,6 +289,7 @@ export async function createSplitCheckout(userId, dto = {}) {
             deliveryFee: quote.deliveryFee,
             platformFee: quote.platformFee,
             discount: quote.discount,
+            OfferOnline: quote.OfferOnline,
             coinsUsed: quote.coinsUsed,
             coinsDiscount: quote.coinsDiscount,
             couponCode: quote.couponCode,
@@ -336,6 +356,7 @@ export async function createSplitCheckout(userId, dto = {}) {
                         orderGroupId: checkoutId,
                         fulfilmentMode: quote.fulfilmentMode,
                         couponShare: child.couponShare,
+                        onlineOfferShare: child.onlineOfferShare,
                         couponCode: quote.couponCode,
                         coinsUsed: child.coinsUsed,
                         coinsDiscount: child.coinsDiscount,

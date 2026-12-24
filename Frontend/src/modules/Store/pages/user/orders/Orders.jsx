@@ -309,7 +309,7 @@ export default function Orders() {
             const quickDeliveryFee = toNum(pricing.quickDeliveryFee ?? 0)
             const tax = toNum(pricing.tax ?? pricing.taxesAndCharges ?? pricing.taxAndCharges ?? 0)
             const discount = toNum(pricing.discount ?? 0)
-            const computedTotal = Math.max(0, subtotal + deliveryFee + packagingFee + platformFee + tax - discount)
+            const computedTotal = Math.max(0, subtotal + deliveryFee + packagingFee + platformFee + tax - discount - toNum(pricing.OfferOnline ?? 0))
             const total = toNum(pricing.total ?? order.total ?? computedTotal) || computedTotal
 
             return {
@@ -961,6 +961,12 @@ Order again from this seller in the ${companyName} app.`
                       <div className="flex justify-between text-xs">
                         <span className="text-green-600 dark:text-green-400">Discount</span>
                         <span className="text-green-600 dark:text-green-400 font-medium">-{"\u20B9"}{order.pricing.discount.toFixed(2)}</span>
+                      </div>
+                    )}
+                    {Number(order.pricing?.OfferOnline) > 0 && (
+                      <div className="flex justify-between text-xs">
+                        <span className="text-green-600 dark:text-green-400">Online payment offer</span>
+                        <span className="text-green-600 dark:text-green-400 font-medium">-{"\u20B9"}{Number(order.pricing.OfferOnline).toFixed(2)}</span>
                       </div>
                     )}
                     {order.pricing?.couponCode && (

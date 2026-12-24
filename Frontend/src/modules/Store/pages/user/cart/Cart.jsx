@@ -255,6 +255,8 @@ const buildEffectiveCartPricing = ({
       platformFee: Number.isFinite(serverPlatformFee) ? serverPlatformFee : 0,
       quickDeliveryFee,
       discount: Number.isFinite(serverDiscount) ? serverDiscount : 0,
+      OfferOnline: Number(pricing.OfferOnline) || 0,
+      onlineOffer: pricing.onlineOffer || null,
       total: serverTotal,
       savings: Number.isFinite(Number(pricing.savings))
         ? Number(pricing.savings)
@@ -1125,6 +1127,8 @@ export default function Cart() {
           })),
           deliveryAddress: pricingAddress,
           fulfilmentMode: storeFulfilmentMode,
+          // The online payment offer depends on how the customer pays.
+          paymentMethod: selectedPaymentMethod,
           couponCode: appliedCoupon?.code || couponCode || undefined,
           // Ask for as many as the customer has; the server caps it.
           coins: useCoins ? Math.floor(Number(coinBalance?.usable) || 0) : 0,
@@ -1139,7 +1143,7 @@ export default function Cart() {
     return () => {
       cancelled = true
     }
-  }, [usesSplitCheckout, cart, hasSavedAddress, pricingAddress, appliedCoupon, couponCode, useCoins, coinBalance?.usable, storeFulfilmentMode])
+  }, [usesSplitCheckout, cart, hasSavedAddress, pricingAddress, appliedCoupon, couponCode, useCoins, coinBalance?.usable, storeFulfilmentMode, selectedPaymentMethod])
 
   // Calculate pricing from backend whenever cart, address, or coupon changes
   useEffect(() => {
@@ -1173,6 +1177,7 @@ export default function Cart() {
           deliveryAddress: pricingAddress,
           couponCode: resolvedCouponCode,
           deliveryMode,
+          paymentMethod: selectedPaymentMethod,
         }
 
         if (scheduledOrderAt) {
@@ -1257,7 +1262,7 @@ export default function Cart() {
     }
 
     calculatePricing()
-  }, [cart, pricingAddress, appliedCoupon, couponCode, sellerId, sellerData, scheduledOrderAt, replaceCart, deliveryMode])
+  }, [cart, pricingAddress, appliedCoupon, couponCode, sellerId, sellerData, scheduledOrderAt, replaceCart, deliveryMode, selectedPaymentMethod])
 
   useEffect(() => {
     if (typeof window === "undefined") return
@@ -1447,6 +1452,8 @@ export default function Cart() {
             deliveryFeeGst: 0,
             platformFee: checkoutQuote.platformFee,
             discount: checkoutQuote.discount,
+            OfferOnline: checkoutQuote.OfferOnline,
+            onlineOffer: checkoutQuote.onlineOffer,
             // Before coins; the coins line comes off it below.
             total: Math.round((checkoutQuote.grandTotal + checkoutQuote.coinsDiscount) * 100) / 100,
             couponCode: checkoutQuote.couponCode,
@@ -1491,6 +1498,8 @@ export default function Cart() {
   const platformFee = effectivePricing.platformFee
   const gstCharges = effectivePricing.tax
   const discount = effectivePricing.discount
+  const onlineOfferDiscount = effectivePricing.OfferOnline || 0
+  const onlineOffer = effectivePricing.onlineOffer || null
   const totalBeforeDiscount = subtotal + deliveryFee + deliveryFeeGst + platformFee + gstCharges
   const total = effectivePricing.total
   const commerceMode = storeFulfilmentMode
@@ -1791,6 +1800,7 @@ export default function Cart() {
           deliveryAddress: pricingAddress,
           couponCode: coupon.code,
           deliveryMode,
+          paymentMethod: selectedPaymentMethod,
         })
 
         const pricingData = response?.data?.data?.pricing
@@ -1858,6 +1868,7 @@ export default function Cart() {
         deliveryAddress: pricingAddress,
         couponCode: inputCode,
         deliveryMode,
+        paymentMethod: selectedPaymentMethod,
       })
 
       const pricingData = response?.data?.data?.pricing
@@ -1933,6 +1944,7 @@ export default function Cart() {
           deliveryAddress: pricingAddress,
           couponCode: null,
           deliveryMode,
+          paymentMethod: selectedPaymentMethod,
         })
 
         if (response?.data?.success && response?.data?.data?.pricing) {
@@ -2040,6 +2052,8 @@ export default function Cart() {
           couponCode: resolvedCouponCode,
           coins: useCoins ? Number(checkoutQuote?.coinsUsed) || 0 : 0,
           paymentMethod: selectedPaymentMethod === "wallet" ? "wallet" : (selectedPaymentMethod === "cash" ? "cash" : "razorpay"),
+          // What the bill showed: the server refuses to charge more than this.
+          OfferOnline: selectedPaymentMethod === "razorpay" ? Number(checkoutQuote?.OfferOnline) || 0 : 0,
           note: String(note || "").trim(),
           scheduledAt: isScheduled ? new Date(`${scheduledDate}T${scheduledTime}:00`).toISOString() : undefined,
         };
@@ -2278,6 +2292,7 @@ export default function Cart() {
         deliveryAddress: pricingAddress,
         couponCode: resolvedCouponCode,
         deliveryMode,
+        paymentMethod: selectedPaymentMethod,
       }
       if (isScheduled) {
         calculatePayload.scheduledAt = new Date(`${scheduledDate}T${scheduledTime}:00`).toISOString()
@@ -2333,6 +2348,7 @@ export default function Cart() {
         deliveryInstructions: deliveryInstructionText,
         deliveryMode,
         paymentMethod: selectedPaymentMethod,
+        OfferOnline: Number(serverPricing.OfferOnline) || 0,
         // `useZone()` can return `null`. Zod expects string/undefined, not null.
         zoneId: zoneId || undefined,
         scheduledAt: isScheduled ? new Date(`${scheduledDate}T${scheduledTime}:00`).toISOString() : undefined,
@@ -3326,6 +3342,12 @@ export default function Cart() {
                       <span className="text-gray-600 dark:text-gray-400 border-b border-dotted border-gray-300">Government Taxes</span>
                       <span className="text-gray-800 dark:text-gray-200 font-medium">{RUPEE_SYMBOL}{gstCharges.toFixed(2)}</span>
                     </div>
+                    {onlineOfferDiscount > 0 && (
+                      <div className="flex justify-between text-sm font-semibold text-emerald-600">
+                        <span className="border-b border-dotted border-emerald-300">Online payment offer</span>
+                        <span>-{RUPEE_SYMBOL}{onlineOfferDiscount.toFixed(2)}</span>
+                      </div>
+                    )}
                     {coinDiscount > 0 && (
                       <div className="flex justify-between text-sm font-semibold text-amber-600 dark:text-amber-400">
                         <span className="flex items-center gap-1.5 border-b border-dotted border-amber-300">
@@ -3994,7 +4016,9 @@ export default function Cart() {
                         {
                           id: 'razorpay',
                           name: 'Online Payment',
-                          description: 'UPI, Cards, Netbanking',
+                          description: onlineOffer?.eligible
+                            ? `${RUPEE_SYMBOL}${onlineOffer.discount} off when you pay online`
+                            : onlineOffer?.reason || 'UPI, Cards, Netbanking',
                           icon: <Zap className="w-5 h-5" />,
                           color: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-400',
                           selectedColor: 'bg-emerald-500 text-white',
@@ -4008,7 +4032,8 @@ export default function Cart() {
                           color: 'bg-blue-50 text-blue-600 dark:bg-blue-900/40 dark:text-blue-400',
                           selectedColor: 'bg-blue-500 text-white',
                           subInfo: `Bal: ${RUPEE_SYMBOL}${walletBalance.toFixed(0)}`,
-                          disabled: walletBalance < total,
+                          // The wallet does not get the online payment offer.
+                          disabled: walletBalance < total + onlineOfferDiscount,
                           disabledText: 'Low Balance'
                         },
                       ].map((option) => (

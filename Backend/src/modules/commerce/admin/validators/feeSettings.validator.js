@@ -15,6 +15,8 @@ const feeSettingsUpsertSchema = z.object({
     platformFee: z.number().min(0).nullable().optional(),
     quickDeliveryFee: z.number().min(0).nullable().optional(),
     gstRate: z.number().min(0).max(100).nullable().optional(),
+    onlineOfferAmount: z.number().min(0).nullable().optional(),
+    onlineOfferMinOrder: z.number().min(0).nullable().optional(),
     isActive: z.boolean().optional()
 });
 
@@ -45,6 +47,8 @@ export const validateFeeSettingsUpsertDto = (body) => {
                     : undefined,
         gstRate:
             body?.gstRate === null ? null : body?.gstRate !== undefined ? Number(body.gstRate) : undefined,
+        ...Object.fromEntries(['onlineOfferAmount', 'onlineOfferMinOrder'].map((key) =>
+            [key, body?.[key] === null || body?.[key] === undefined ? body?.[key] : Number(body[key])])),
         isActive: body?.isActive !== undefined ? Boolean(body.isActive) : undefined
     };
 

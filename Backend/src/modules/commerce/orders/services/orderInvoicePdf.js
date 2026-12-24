@@ -163,6 +163,7 @@ async function drawInvoice(doc, inv) {
     const sum = inv.summary;
     const extra = [];
     if (sum.platformFee) extra.push(`Platform fee (charged by Sopovi): ${money(sum.platformFee)}`);
+    if (sum.OfferOnline) extra.push(`Online payment offer (paid by Sopovi): -${money(sum.OfferOnline)}`);
     if (sum.coinsDiscount) extra.push(`Paid with coins: -${money(sum.coinsDiscount)}`);
     extra.push(`Order total: ${money(sum.orderTotal)}`);
     extra.push(inv.label.paymentMode === 'COD' ? `Amount to collect on delivery: ${money(sum.amountToCollect)}` : 'Prepaid: nothing to collect');

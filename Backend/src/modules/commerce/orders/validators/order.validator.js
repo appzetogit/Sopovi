@@ -74,6 +74,8 @@ export function validateCalculateOrderDto(body) {
             })
             .passthrough()
             .optional(),
+        /** How the customer will pay, once picked: prices the online payment offer. */
+        paymentMethod: z.string().max(20).optional(),
         scheduledAt: z.string().datetime().optional()
     });
     const result = schema.safeParse(body);
@@ -108,6 +110,8 @@ export function validateCreateOrderDto(body) {
         paymentMethod: z.enum(['razorpay', 'razorpay_qr', 'card', 'wallet', 'cash'], {
             errorMap: () => ({ message: 'Unsupported payment method' }),
         }),
+        /** The online payment offer the customer was shown; a smaller one now is refused with 409. */
+        OfferOnline: z.number().min(0).optional(),
         zoneId: z.string().nullable().optional(),
         scheduledAt: z.string().datetime().optional(),
         /** Reseller link click this order came through (see core/reseller). */

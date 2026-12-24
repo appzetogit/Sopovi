@@ -554,6 +554,12 @@ export default function UserOrderDetails() {
                 ₹{Math.max(0, Number(pricing.platformFee || 0) - Number(pricing.quickDeliveryFee || 0)).toFixed(2)}
               </span>
             </div>
+            {Number(pricing.OfferOnline || 0) > 0 && (
+              <div className="flex justify-between">
+                <span className="text-gray-500 dark:text-gray-400">Online payment offer</span>
+                <span className="text-wh-brand-ink font-medium">-₹{Number(pricing.OfferOnline).toFixed(2)}</span>
+              </div>
+            )}
 
             <div className="border-t border-gray-100 dark:border-zinc-800 my-2 pt-2 flex justify-between items-start gap-3">
               <span className="font-bold text-gray-800 dark:text-white shrink-0">Paid</span>

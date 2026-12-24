@@ -16,6 +16,8 @@ export default function FeeSettings() {
     platformFee: "",
     quickDeliveryFee: "",
     gstRate: "",
+    onlineOfferAmount: "",
+    onlineOfferMinOrder: "",
   })
   const [loadingFeeSettings, setLoadingFeeSettings] = useState(false)
   const [savingFeeSettings, setSavingFeeSettings] = useState(false)
@@ -40,6 +42,8 @@ export default function FeeSettings() {
           platformFee: response.data.data.feeSettings.platformFee ?? "",
           quickDeliveryFee: response.data.data.feeSettings.quickDeliveryFee ?? "",
           gstRate: response.data.data.feeSettings.gstRate ?? "",
+          onlineOfferAmount: response.data.data.feeSettings.onlineOfferAmount ?? "",
+          onlineOfferMinOrder: response.data.data.feeSettings.onlineOfferMinOrder ?? "",
         })
       } else if (response.data.success && response.data.data.feeSettings === null) {
         // Not configured yet - keep empty fields (no defaults).
@@ -49,6 +53,8 @@ export default function FeeSettings() {
           platformFee: "",
           quickDeliveryFee: "",
           gstRate: "",
+          onlineOfferAmount: "",
+          onlineOfferMinOrder: "",
         })
       }
     } catch (error) {
@@ -78,6 +84,9 @@ export default function FeeSettings() {
         platformFee: settingsToSave.platformFee === "" ? undefined : Number(settingsToSave.platformFee),
         quickDeliveryFee: settingsToSave.quickDeliveryFee === "" ? undefined : Number(settingsToSave.quickDeliveryFee),
         gstRate: settingsToSave.gstRate === "" ? undefined : Number(settingsToSave.gstRate),
+        // Blank turns the offer off.
+        onlineOfferAmount: settingsToSave.onlineOfferAmount === "" ? null : Number(settingsToSave.onlineOfferAmount),
+        onlineOfferMinOrder: settingsToSave.onlineOfferMinOrder === "" ? null : Number(settingsToSave.onlineOfferMinOrder),
         isActive: true,
       }
       
@@ -95,6 +104,8 @@ export default function FeeSettings() {
             platformFee: saved.platformFee ?? "",
             quickDeliveryFee: saved.quickDeliveryFee ?? "",
             gstRate: saved.gstRate ?? "",
+            onlineOfferAmount: saved.onlineOfferAmount ?? "",
+            onlineOfferMinOrder: saved.onlineOfferMinOrder ?? "",
           })
         }
         return true
@@ -671,6 +682,44 @@ export default function FeeSettings() {
                   />
                   <p className="text-xs text-slate-500">
                     GST percentage applied on order subtotal
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <label htmlFor="onlineOfferAmount" className="block text-sm font-semibold text-slate-700">
+                    Online Payment Offer (₹)
+                  </label>
+                  <input
+                    id="onlineOfferAmount"
+                    type="number"
+                    value={feeSettings.onlineOfferAmount}
+                    onChange={(e) => setFeeSettings({ ...feeSettings, onlineOfferAmount: e.target.value })}
+                    min="0"
+                    step="1"
+                    className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 outline-none transition-all"
+                    placeholder="Off"
+                  />
+                  <p className="text-xs text-slate-500">
+                    Taken off the bill when the customer pays online. Paid for by Sopovi. Leave blank for no offer.
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <label htmlFor="onlineOfferMinOrder" className="block text-sm font-semibold text-slate-700">
+                    Online Offer Minimum Order (₹)
+                  </label>
+                  <input
+                    id="onlineOfferMinOrder"
+                    type="number"
+                    value={feeSettings.onlineOfferMinOrder}
+                    onChange={(e) => setFeeSettings({ ...feeSettings, onlineOfferMinOrder: e.target.value })}
+                    min="0"
+                    step="1"
+                    className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 outline-none transition-all"
+                    placeholder="0"
+                  />
+                  <p className="text-xs text-slate-500">
+                    Items total (after coupon) needed to get the online payment offer
                   </p>
                 </div>
               </div>

@@ -8,6 +8,8 @@ const checkoutPricingSchema = new mongoose.Schema(
         deliveryFee: { type: Number, default: 0, min: 0 },
         platformFee: { type: Number, default: 0, min: 0 },
         discount: { type: Number, default: 0, min: 0 },
+        /** Rupees off for paying online; not part of `discount` (the coupon). */
+        OfferOnline: { type: Number, default: 0, min: 0 },
         coinsUsed: { type: Number, default: 0, min: 0 },
         coinsDiscount: { type: Number, default: 0, min: 0 },
         couponCode: { type: String, default: null },

@@ -62,6 +62,7 @@ export default function CheckoutDetail() {
                 ["Subtotal", p.subtotal, ck.split?.subtotal],
                 ["Delivery fees", p.deliveryFee, ck.split?.deliveryFees],
                 ["Coupon discount", p.discount, ck.split?.couponShares],
+                ...(p.OfferOnline ? [["Online payment offer", p.OfferOnline, ck.split?.onlineOfferShares]] : []),
                 ["Coins discount", p.coinsDiscount, ck.split?.coinsShares],
                 ["Total", p.grandTotal, ck.split?.total],
               ].map(([l, a, b]) => (

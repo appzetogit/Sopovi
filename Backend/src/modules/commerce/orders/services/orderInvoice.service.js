@@ -270,6 +270,7 @@ export function buildInvoice(order, seller, record, { productHsn = {} } = {}) {
         summary: {
             invoiceTotal: totals.total,
             platformFee: r2(pricing.platformFee),
+            OfferOnline: r2(pricing.OfferOnline),
             coinsDiscount: r2(order.coinsDiscount),
             orderTotal,
             amountToCollect: codAmount,

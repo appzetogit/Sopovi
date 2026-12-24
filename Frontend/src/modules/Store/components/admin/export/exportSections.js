@@ -65,6 +65,7 @@ const ORDER_COLUMNS = [
   ["GST", "pricing.tax", "money"],
   ["Delivery fee", (r) => (Number(r.pricing?.deliveryFee) || 0) + (Number(r.pricing?.deliveryFeeGst) || 0), "money"],
   ["Platform fee", "pricing.platformFee", "money"],
+  ["Online offer", "pricing.OfferOnline", "money"],
   ["Order total", "pricing.total", "money"],
   ["Payment method", say("payment.method")],
   ["Payment status", say("payment.status")],
@@ -352,7 +353,7 @@ const REPORTS = {
     { title: "Transactions", endpoint: "/admin/reports/transactions", rows: "transactions", columns: [
       ["Order ID", "orderId"], ["Store", "seller"], ["Customer", "customerName"], ["Item total", "totalItemAmount", "money"], ["Item discount", "itemDiscount", "money"],
       ["Coupon discount", "couponDiscount", "money"], ["Discount paid by admin", "adminDiscountShare", "money"], ["Discount paid by store", "sellerDiscountShare", "money"],
-      ["After discount", "discountedAmount", "money"], ["GST", "vatTax", "money"], ["Delivery fee", "deliveryCharge", "money"], ["Platform fee", "platformFee", "money"],
+      ["After discount", "discountedAmount", "money"], ["GST", "vatTax", "money"], ["Delivery fee", "deliveryCharge", "money"], ["Platform fee", "platformFee", "money"], ["Online offer", "OfferOnline", "money"],
       ["Order total", "orderAmount", "money"], ["Status", say("status")],
     ] },
     summary("Totals", "/admin/reports/transactions", (d) => d.summary),

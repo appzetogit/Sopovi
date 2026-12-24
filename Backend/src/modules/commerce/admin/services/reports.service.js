@@ -231,6 +231,7 @@ export async function getCommissionReport(query = {}) {
                         { $ifNull: ['$pricing.discount', 0] },
                     ],
                 },
+                OfferOnline: { $ifNull: ['$t.amounts.OfferOnline', { $ifNull: ['$pricing.OfferOnline', 0] }] },
                 coinsDiscount: { $ifNull: ['$coinsDiscount', 0] },
                 sellerShare: '$t.amounts.sellerShare',
             },
@@ -255,6 +256,7 @@ export async function getCommissionReport(query = {}) {
                 commission: { $sum: '$commission' },
                 sellerFundedDiscount: { $sum: '$sellerDiscount' },
                 platformFundedDiscount: { $sum: '$platformDiscount' },
+                OfferOnline: { $sum: '$OfferOnline' },
                 coinsDiscount: { $sum: '$coinsDiscount' },
                 netPayable: { $sum: '$netPayable' },
             },
@@ -263,7 +265,7 @@ export async function getCommissionReport(query = {}) {
         { $sort: { grossItemValue: -1 } },
     ]);
 
-    const fields = ['orders', 'grossItemValue', 'commission', 'sellerFundedDiscount', 'platformFundedDiscount', 'coinsDiscount', 'netPayable'];
+    const fields = ['orders', 'grossItemValue', 'commission', 'sellerFundedDiscount', 'platformFundedDiscount', 'OfferOnline', 'coinsDiscount', 'netPayable'];
     const sellers = rows.map((r) => {
         const out = { sellerId: String(r._id), sellerName: r.sellerName };
         for (const f of fields) out[f] = f === 'orders' ? r[f] : round2(r[f]);

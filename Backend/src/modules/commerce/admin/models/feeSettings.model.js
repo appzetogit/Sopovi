@@ -19,6 +19,9 @@ const feeSettingsSchema = new mongoose.Schema(
         platformFee: { type: Number, min: 0 },
         quickDeliveryFee: { type: Number, min: 0 },
         gstRate: { type: Number, min: 0, max: 100 },
+        // OfferOnline: rupees off the bill when paying online, and the items total it needs.
+        onlineOfferAmount: { type: Number, min: 0 },
+        onlineOfferMinOrder: { type: Number, min: 0 },
         isActive: { type: Boolean, default: true, index: true }
     },
     { collection: 'fee_settings', timestamps: true }

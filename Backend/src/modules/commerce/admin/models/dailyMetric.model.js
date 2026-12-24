@@ -17,6 +17,7 @@ const dailyMetricSchema = new mongoose.Schema(
       grossRevenue: { type: Number, default: 0 },
       netRevenue: { type: Number, default: 0 },
       discounts: { type: Number, default: 0 },
+      OfferOnline: { type: Number, default: 0 },
       coinsUsed: { type: Number, default: 0 },
       deliveryFees: { type: Number, default: 0 },
       platformFees: { type: Number, default: 0 },

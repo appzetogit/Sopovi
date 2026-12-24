@@ -94,7 +94,8 @@ function returnableLines(order, claimed) {
  * What returning `lines` gives back. The lines' share of the goods is their
  * share of the subtotal; the goods' paid value is the subtotal less the coupon
  * plus GST (fees are not refunded). Coins paid part of the whole order, so the
- * same fraction of this value comes back as coins and the rest as money.
+ * same fraction of this value comes back as coins and the rest as money. The
+ * online payment offer came off the whole bill too, so its fraction is left out.
  */
 export function computeReturnAmounts(order, lines) {
     const p = order.pricing || {};
@@ -109,11 +110,13 @@ export function computeReturnAmounts(order, lines) {
 
     const coinsDiscount = Number(order.coinsDiscount ?? p.coinsDiscount) || 0;
     const total = Number(p.total) || 0;
-    const grossPaid = total + coinsDiscount;
+    const offerOnline = Number(p.OfferOnline) || 0;
+    const grossPaid = total + coinsDiscount + offerOnline;
     const coinFraction = grossPaid > 0 ? coinsDiscount / grossPaid : 0;
-    const refundAmount = round2(Math.min(total, returnedValue * (1 - coinFraction)));
+    const offerBack = grossPaid > 0 ? round2(returnedValue * (offerOnline / grossPaid)) : 0;
+    const refundAmount = round2(Math.min(total, returnedValue * (1 - coinFraction) - offerBack));
     const coinsBack = grossPaid > 0 ? Math.floor(((Number(order.coinsUsed) || 0) * returnedValue) / grossPaid) : 0;
-    return { itemsValue, refundAmount, coinsBack };
+    return { itemsValue, refundAmount, coinsBack, ...(offerBack > 0 ? { OfferOnline: offerBack } : {}) };
 }
 
 // ---- replacement ------------------------------------------------------------

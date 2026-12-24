@@ -50,6 +50,7 @@ export default function CommissionReport() {
           { key: "commissionPct", label: "Comm. %", align: "right", render: (r) => `${r.commissionPct ?? 0}%` },
           { ...money("sellerFundedDiscount"), label: "Seller-funded disc." },
           { ...money("platformFundedDiscount"), label: "Platform-funded disc." },
+          { ...money("OfferOnline"), label: "Online offer" },
           { ...money("coinsDiscount"), label: "Coins disc." },
           { ...money("netPayable"), label: "Net payable" },
         ]}

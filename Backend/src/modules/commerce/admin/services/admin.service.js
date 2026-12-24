@@ -609,6 +609,11 @@ export async function getDashboardStats(query = {}) {
                             $cond: [{ $eq: ['$orderStatus', 'delivered'] }, { $ifNull: ['$pricing.platformFee', 0] }, 0] 
                         } 
                     },
+                    OfferOnlineTotal: {
+                        $sum: {
+                            $cond: [{ $eq: ['$orderStatus', 'delivered'] }, { $ifNull: ['$pricing.OfferOnline', 0] }, 0]
+                        }
+                    },
                     deliveryFeeTotal: { 
                         $sum: { 
                             $cond: [{ $eq: ['$orderStatus', 'delivered'] }, { $ifNull: ['$pricing.deliveryFee', 0] }, 0] 
@@ -820,10 +825,11 @@ export async function getDashboardStats(query = {}) {
         revenue: { total: Number(totals.revenueTotal || 0) },
         commission: { total: Number(totals.commissionTotal || 0) },
         platformFee: { total: Number(totals.platformFeeTotal || 0) },
+        OfferOnline: { total: Number(totals.OfferOnlineTotal || 0) },
         deliveryFee: { total: Number(totals.deliveryFeeTotal || 0) },
         gst: { total: Number(totals.gstTotal || 0) },
         totalAdminEarnings: Number(totals.adminNetProfit || 0) + Number(totals.gstTotal || 0),
-        deliveryProfit: Number(totals.adminNetProfit || 0) - Number(totals.commissionTotal || 0) - Number(totals.platformFeeTotal || 0),
+        deliveryProfit: Number(totals.adminNetProfit || 0) - Number(totals.commissionTotal || 0) - Number(totals.platformFeeTotal || 0) + Number(totals.OfferOnlineTotal || 0),
         sellers: {
             total: Number(sellersTotal || 0),
             pendingRequests: Number(sellersPending || 0)
@@ -983,6 +989,7 @@ export async function getTransactionReport(query = {}) {
             vatTax: tx.amounts?.taxAmount || pricing.tax || 0,
             deliveryCharge: pricing.deliveryFee || 0,
             platformFee,
+            OfferOnline: Number(pricing.OfferOnline) || 0,
             orderAmount: tx.amounts?.totalCustomerPaid || pricing.total || 0,
             status: tx.status
         };
@@ -2281,6 +2288,11 @@ async function upsertFeeSettings__impl(body) {
         if (body.gstRate === null) $unset.gstRate = 1;
         else if (body.gstRate !== undefined) $set.gstRate = body.gstRate;
 
+        for (const key of ['onlineOfferAmount', 'onlineOfferMinOrder']) {
+            if (body[key] === null) $unset[key] = 1;
+            else if (body[key] !== undefined) $set[key] = body[key];
+        }
+
         if (body.isActive !== undefined) $set.isActive = body.isActive;
 
         const update = {};
@@ -2300,6 +2312,9 @@ async function upsertFeeSettings__impl(body) {
     if (body.platformFee !== undefined && body.platformFee !== null) payload.platformFee = body.platformFee;
     if (body.quickDeliveryFee !== undefined && body.quickDeliveryFee !== null) payload.quickDeliveryFee = body.quickDeliveryFee;
     if (body.gstRate !== undefined && body.gstRate !== null) payload.gstRate = body.gstRate;
+    for (const key of ['onlineOfferAmount', 'onlineOfferMinOrder']) {
+        if (body[key] !== undefined && body[key] !== null) payload[key] = body[key];
+    }
 
     console.log('[DEBUG] Creating NEW settings with payload:', JSON.stringify(payload, null, 2));
     const created = await FeeSettings.create(payload);
@@ -3023,6 +3038,7 @@ export async function getSellerAnalytics(sellerId) {
         deliveryFee: sum(completedMoneyRows, (row) => getPricing(row)?.deliveryFee),
         platformFee: sum(completedMoneyRows, (row) => getPricing(row)?.platformFee),
         discount: sum(completedMoneyRows, (row) => getPricing(row)?.discount),
+        OfferOnline: sum(completedMoneyRows, (row) => getPricing(row)?.OfferOnline),
         adminDiscountShare: sum(completedMoneyRows, (row) => getDiscountShares(row).adminDiscountShare),
         sellerDiscountShare: sum(completedMoneyRows, (row) => getDiscountShares(row).sellerDiscountShare),
         total: totalRevenue,

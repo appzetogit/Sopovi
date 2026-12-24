@@ -148,6 +148,8 @@ export async function createInitialTransaction(order) {
     }
     sellerNet -= sellerDiscountShare;
     platformNetProfit -= adminDiscountShare;
+    const OfferOnline = Number(order.pricing?.OfferOnline) || 0;
+    platformNetProfit -= OfferOnline;
 
     // Ensure nets are finite and rounded
     sellerNet = Math.round((Number(sellerNet) || 0) * 100) / 100;
@@ -189,6 +191,7 @@ export async function createInitialTransaction(order) {
             sellerSubtotal: order.pricing?.sellerSubtotal ?? sellerSubtotal,
             discount: discount,
             couponCode: couponCode ? String(couponCode).toUpperCase() : null,
+            OfferOnline,
             total: totalCustomerPaid,
             currency: String(order.pricing?.currency || order.currency || 'INR'),
         },
@@ -201,6 +204,7 @@ export async function createInitialTransaction(order) {
             taxAmount: tax,
             adminDiscountShare,
             sellerDiscountShare,
+            OfferOnline,
             discountAdminBearPercentage,
             discountSellerBearPercentage
         },
@@ -294,7 +298,10 @@ export async function reverseReturnedShare(order, ret) {
     const sellerCommission = left('sellerCommission', commission);
     const sellerShare = left('sellerShare', itemsValue - sellerCommission - sellerDiscountShare);
 
-    const row = { returnId: ret._id, itemsValue, sellerShare, sellerCommission, sellerDiscountShare, adminDiscountShare, at: new Date() };
+    // The refund left this much of the online payment offer out, so Sopovi no longer bears it.
+    const OfferOnline = left('OfferOnline', ret.amounts?.OfferOnline);
+
+    const row = { returnId: ret._id, itemsValue, sellerShare, sellerCommission, sellerDiscountShare, adminDiscountShare, OfferOnline, at: new Date() };
     const res = await OrderTransaction.updateOne(
         { _id: tx._id, 'returns.returnId': { $ne: ret._id } },
         {
@@ -303,7 +310,8 @@ export async function reverseReturnedShare(order, ret) {
                 'amounts.sellerCommission': -sellerCommission,
                 'amounts.sellerDiscountShare': -sellerDiscountShare,
                 'amounts.adminDiscountShare': -adminDiscountShare,
-                'amounts.platformNetProfit': round2(adminDiscountShare - sellerCommission),
+                'amounts.OfferOnline': -OfferOnline,
+                'amounts.platformNetProfit': round2(adminDiscountShare + OfferOnline - sellerCommission),
             },
             $push: {
                 returns: row,

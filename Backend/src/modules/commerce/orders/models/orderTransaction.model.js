@@ -34,6 +34,7 @@ const orderTransactionSchema = new mongoose.Schema({
         sellerSubtotal: { type: Number, default: null, min: 0 },
         discount: { type: Number, default: 0, min: 0 },
         couponCode: { type: String, default: null, trim: true, uppercase: true },
+        OfferOnline: { type: Number, default: 0, min: 0 },
         total: { type: Number, default: 0, min: 0 },
         currency: { type: String, default: 'INR', trim: true },
     },
@@ -69,6 +70,8 @@ const orderTransactionSchema = new mongoose.Schema({
         taxAmount: { type: Number, default: 0, min: 0 },
         adminDiscountShare: { type: Number, default: 0, min: 0 },
         sellerDiscountShare: { type: Number, default: 0, min: 0 },
+        // Online payment offer Sopovi pays for, already off platformNetProfit.
+        OfferOnline: { type: Number, default: 0, min: 0 },
         discountAdminBearPercentage: { type: Number, default: 0, min: 0, max: 100 },
         discountSellerBearPercentage: { type: Number, default: 0, min: 0, max: 100 }
     },
@@ -82,6 +85,7 @@ const orderTransactionSchema = new mongoose.Schema({
         sellerCommission: { type: Number, default: 0 },
         sellerDiscountShare: { type: Number, default: 0 },
         adminDiscountShare: { type: Number, default: 0 },
+        OfferOnline: { type: Number, default: 0 },
         at: { type: Date, default: Date.now }
     }],
 

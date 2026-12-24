@@ -631,7 +631,7 @@ export default function OrdersPage({ statusKey = "all" }) {
       const quickDeliveryFee = Number(pricing.quickDeliveryFee || 0)
       const taxAmount = Number(pricing.tax || 0)
       const discountAmount = Number(pricing.discount || 0)
-      const computedTotal = subtotal + deliveryFee + deliveryFeeGst + platformFee + taxAmount - discountAmount
+      const computedTotal = subtotal + deliveryFee + deliveryFeeGst + platformFee + taxAmount - discountAmount - Number(pricing.OfferOnline || 0)
       const totalAmount = Number(
         pricing.total != null ? pricing.total : computedTotal
       )

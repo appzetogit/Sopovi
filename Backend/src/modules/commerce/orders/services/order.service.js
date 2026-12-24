@@ -41,6 +41,7 @@ import {
     initiateRazorpayRefund,
     fetchRazorpayPayment
 } from '../helpers/razorpay.helper.js';
+import { assertOnlineOfferUnchanged } from './onlineOffer.js';
 import { cashOnDeliveryEnabled, onlinePaymentsEnabled } from '../../../../core/payments/paymentSwitches.js';
 import { getIO, rooms } from '../../../../config/socket.js';
 import { addOrderJob } from '../../../../queues/producers/order.producer.js';
@@ -656,6 +657,7 @@ export async function createOrder(userId, dto, options = {}) {
         deliveryMode: dto.deliveryMode || "basic",
         fulfilmentMode: checkout?.fulfilmentMode || dto.fulfilmentMode || "quick",
         deviceId: dto.deviceId,
+        paymentMethod,
       },
       { at: orderAt, seller, skipAvailabilityCheck: true, skipCoupons: Boolean(checkout) },
     );
@@ -665,11 +667,13 @@ export async function createOrder(userId, dto, options = {}) {
       const { gstRate } = await loadActiveFeeSettings();
       pricingResult.pricing = applyCheckoutShare(pricingResult.pricing, resolvedItems, {
         couponShare: checkout.couponShare,
+        onlineOfferShare: checkout.onlineOfferShare,
         coinsDiscount: checkout.coinsDiscount,
         couponCode: checkout.couponCode,
         fallbackRate: Number(gstRate || 0),
       });
     }
+    if (!checkout) assertOnlineOfferUnchanged(dto.OfferOnline, pricingResult.pricing?.OfferOnline);
     const normalizedPricing = {
       subtotal: Number(pricingResult.pricing?.subtotal) || 0,
       tax: Number(pricingResult.pricing?.tax) || 0,
@@ -686,6 +690,7 @@ export async function createOrder(userId, dto, options = {}) {
       couponCode: pricingResult.pricing?.couponCode
         ? String(pricingResult.pricing.couponCode).trim().toUpperCase()
         : null,
+      OfferOnline: Number(pricingResult.pricing?.OfferOnline) || 0,
       total: Number(pricingResult.pricing?.total) || 0,
       coinsDiscount: Number(pricingResult.pricing?.coinsDiscount) || 0,
       currency: String(pricingResult.pricing?.currency || "INR"),
@@ -759,7 +764,8 @@ export async function createOrder(userId, dto, options = {}) {
       (Number.isFinite(normalizedPricing.deliveryFeeGst) ? normalizedPricing.deliveryFeeGst : 0) +
       (Number.isFinite(normalizedPricing.platformFee) ? normalizedPricing.platformFee : 0) +
       sellerCommission -
-      riderEarning;
+      riderEarning -
+      normalizedPricing.OfferOnline;
 
     const isAwaitingOnlinePayment = isAwaitingOnlinePaymentMethod(paymentMethod) || heldForCheckout;
     // A trusted seller's order is confirmed on arrival: no window, no timeout
@@ -1009,7 +1015,8 @@ export async function createOrder(userId, dto, options = {}) {
     return { order: saved, razorpay: razorpayPayload };
   } catch (err) {
     logger.error(`Order placement error: ${err.message}`, { stack: err.stack, userId, dto });
-    if (err instanceof ValidationError || err instanceof ForbiddenError || err instanceof NotFoundError) {
+    // The online payment offer changed: the app needs the 409 to show the new total.
+    if (err instanceof ValidationError || err instanceof ForbiddenError || err instanceof NotFoundError || err.data?.reason === 'online_offer_changed') {
       throw err;
     }
     // Transform system errors to Generic validation error with 500 logging

@@ -67,6 +67,7 @@ export async function aggregateDailyMetrics(targetDate = new Date()) {
         grossRevenue: { $sum: { $ifNull: ['$pricing.subtotal', 0] } },
         netRevenue: { $sum: { $ifNull: ['$pricing.total', 0] } },
         discounts: { $sum: { $ifNull: ['$pricing.discount', 0] } },
+        OfferOnline: { $sum: { $ifNull: ['$pricing.OfferOnline', 0] } },
         coinsUsed: {
           $sum: {
             $ifNull: ['$pricing.coinsDiscount', { $ifNull: ['$coinsDiscount', 0] }],
@@ -159,6 +160,7 @@ export async function aggregateDailyMetrics(targetDate = new Date()) {
       grossRevenue: round2(o.grossRevenue),
       netRevenue: round2(o.netRevenue),
       discounts: round2(o.discounts),
+      OfferOnline: round2(o.OfferOnline),
       coinsUsed: round2(o.coinsUsed),
       deliveryFees: round2(o.deliveryFees),
       platformFees: round2(o.platformFees),

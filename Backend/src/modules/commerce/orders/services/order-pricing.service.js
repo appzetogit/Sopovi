@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { Order } from '../models/order.model.js';
 import { Seller } from '../../seller/models/seller.model.js';
 import { FeeSettings } from '../../admin/models/feeSettings.model.js';
+import { quoteOnlineOffer } from './onlineOffer.js';
 import { Offer } from '../../admin/models/offer.model.js';
 import { OfferUsage } from '../../admin/models/offerUsage.model.js';
 import { Category } from '../../admin/models/category.model.js';
@@ -624,12 +625,15 @@ export async function resolveCoupon({
  *
  * GST is recomputed on the discounted item value, as for a single order.
  * Coins are a way of paying, not a discount on the goods, so they come off
- * the total without changing the tax.
+ * the total without changing the tax. So does the online payment offer, which
+ * comes off first.
  */
-export function applyCheckoutShare(pricing, items, { couponShare = 0, coinsDiscount = 0, fallbackRate = 0, couponCode = null } = {}) {
+export function applyCheckoutShare(pricing, items, { couponShare = 0, onlineOfferShare = 0, coinsDiscount = 0, fallbackRate = 0, couponCode = null } = {}) {
   const discount = round2(Math.max(0, Math.min(Number(pricing.subtotal) || 0, Number(couponShare) || 0)));
   const tax = computeItemsTax(items, { subtotal: Number(pricing.subtotal) || 0, discount, fallbackRate });
-  const beforeCoins = round2(Math.max(0, (Number(pricing.total) || 0) - ((Number(pricing.tax) || 0) - tax) - discount));
+  const beforeOffer = round2(Math.max(0, (Number(pricing.total) || 0) - ((Number(pricing.tax) || 0) - tax) - discount));
+  const OfferOnline = round2(Math.max(0, Math.min(Number(onlineOfferShare) || 0, beforeOffer)));
+  const beforeCoins = round2(beforeOffer - OfferOnline);
   const coins = round2(Math.max(0, Math.min(Number(coinsDiscount) || 0, beforeCoins)));
   return {
     ...pricing,
@@ -637,6 +641,7 @@ export function applyCheckoutShare(pricing, items, { couponShare = 0, coinsDisco
     discount,
     couponCode: discount > 0 ? couponCode : null,
     appliedCoupon: discount > 0 && couponCode ? { code: couponCode, discount } : null,
+    OfferOnline,
     coinsDiscount: coins,
     total: round2(beforeCoins - coins),
   };
@@ -747,11 +752,25 @@ export async function calculateOrderPricing(userId, dto, options = {}) {
       : estimateDeliveryPromiseMinutes(distanceKm),
   };
 
-  const pricing = applyDeliveryModePricing(
+  const modePricing = applyDeliveryModePricing(
     basePricing,
     dto.deliveryMode,
     Number(feeSettings.quickDeliveryFee) || 0,
   );
+  // A split checkout applies the online payment offer once to the whole cart itself.
+  const { OfferOnline, onlineOffer } = options.skipCoupons
+    ? { OfferOnline: 0, onlineOffer: null }
+    : await quoteOnlineOffer(feeSettings, {
+      paymentMethod: dto.paymentMethod,
+      goods: subtotal - discount,
+      payable: modePricing.total,
+    });
+  const pricing = {
+    ...modePricing,
+    OfferOnline,
+    onlineOffer,
+    total: round2(modePricing.total - OfferOnline),
+  };
 
   const priceChanges = (Array.isArray(dto.items) ? dto.items : [])
     .map((rawItem) => {

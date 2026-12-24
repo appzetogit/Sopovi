@@ -57,6 +57,8 @@ const returnRequestSchema = new mongoose.Schema(
         amounts: {
             itemsValue: { type: Number, default: 0 },
             refundAmount: { type: Number, default: 0 },
+            /** The returned items' part of the online payment offer, left out of the refund. */
+            OfferOnline: { type: Number, default: 0 },
             coinsBack: { type: Number, default: 0 },
         },
         rejectionReason: { type: String, default: '' },

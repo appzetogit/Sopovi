@@ -90,6 +90,8 @@ const pricingSchema = new mongoose.Schema(
         sellerSubtotal: { type: Number, default: null, min: 0 },
         discount: { type: Number, default: 0, min: 0 },
         couponCode: { type: String, default: null, trim: true, uppercase: true },
+        /** Rupees off for paying online, paid for by Sopovi; not part of `discount` (the coupon). */
+        OfferOnline: { type: Number, default: 0, min: 0 },
         total: { type: Number, required: true, min: 0 },
         currency: { type: String, default: 'INR' },
         /** Straight-line seller ↔ customer km (fee calculation) */

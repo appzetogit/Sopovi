@@ -45,7 +45,7 @@ function commissionWorkbook(r) {
         'Commission',
         [['Seller', 'sellerName', 28], ['Seller ID', 'sellerId', 26], ['Orders', 'orders', 10], ['Gross item value', 'grossItemValue'],
             ['Commission', 'commission'], ['Commission %', 'commissionPct', 12], ['Seller-funded discount', 'sellerFundedDiscount', 22],
-            ['Platform-funded discount', 'platformFundedDiscount', 24], ['Coins discount', 'coinsDiscount'], ['Net payable', 'netPayable']],
+            ['Platform-funded discount', 'platformFundedDiscount', 24], ['Online payment offer', 'OfferOnline', 22], ['Coins discount', 'coinsDiscount'], ['Net payable', 'netPayable']],
         [...r.sellers, { ...r.totals, sellerId: '' }]
     ).lastRow.font = { bold: true };
     return wb;

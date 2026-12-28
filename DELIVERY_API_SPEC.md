@@ -70,12 +70,18 @@ expire if nobody accepts them in time, and the order goes to the next rider.
 | PATCH | `/delivery/orders/:orderId/confirm-pickup` | Picked up; `{ billImageUrl? }` |
 | PATCH | `/delivery/orders/:orderId/reached-drop` | At the customer |
 | POST | `/delivery/orders/:orderId/verify-drop-otp` | `{ otp }` from the customer |
+| POST | `/delivery/orders/:orderId/delivery-photos` | Multipart `photos`, 1–5 JPEG/PNG; replaces any earlier set. Answers `{ photos: [url] }` |
 | PATCH | `/delivery/orders/:orderId/complete` | Delivered |
 | PATCH | `/delivery/orders/:orderId/status` | Generic status update |
 | PATCH | `/delivery/orders/:orderId/rate-customer` | `{ rating, comment? }`, rating 1–5 |
 
 The usual trip: accept → reached-pickup → confirm-pickup → reached-drop →
-verify-drop-otp → complete.
+verify-drop-otp → delivery-photos → complete.
+
+The photos are on the rider's order as `deliveryState.deliveryPhotos` (URLs that
+may start with `/uploads/`: put the site's address in front). Customers and sellers
+never receive them. With `REQUIRE_DELIVERY_PHOTO=true` on the server, finishing
+without a photo is refused.
 
 Socket events during a trip: `order_ready` (the store has packed it),
 `order_claimed` (another rider took the offer), `order_deassigned` (the admin

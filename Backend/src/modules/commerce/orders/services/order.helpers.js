@@ -39,9 +39,28 @@ export function generateFourDigitDeliveryOtp() {
   return String(Math.floor(1000 + Math.random() * 9000));
 }
 
+/**
+ * The delivery state without the rider's photos from the customer's door, for
+ * anything a customer or seller receives. Only the rider and admins see those.
+ */
+export function withoutDeliveryPhotos(deliveryState) {
+  if (!deliveryState) return deliveryState;
+  const { deliveryPhotos, deliveryPhotosAt, ...rest } = deliveryState.toObject?.() || deliveryState;
+  return rest;
+}
+
+/** The delivery photo fields on their own, to add back for the rider and admins. */
+export function deliveryPhotoFields(order) {
+  return {
+    deliveryPhotos: [...(order?.deliveryState?.deliveryPhotos || [])],
+    deliveryPhotosAt: order?.deliveryState?.deliveryPhotosAt || null,
+  };
+}
+
 export function sanitizeOrderForExternal(orderDoc) {
   const o = orderDoc?.toObject ? orderDoc.toObject() : { ...(orderDoc || {}) };
   delete o.deliveryOtp;
+  if (o.deliveryState) o.deliveryState = withoutDeliveryPhotos(o.deliveryState);
   const dv = o.deliveryVerification;
   if (dv && dv.dropOtp != null) {
     const d = dv.dropOtp;
@@ -65,6 +84,7 @@ export function sanitizeOrderForDeliveryPartner(orderDoc) {
   const deliveryInstructions = String(o.deliveryInstructions || "").trim();
   return {
     ...o,
+    deliveryState: { ...(o.deliveryState || {}), ...deliveryPhotoFields(orderDoc) },
     cookingNote,
     deliveryInstructions,
     note: deliveryInstructions,
@@ -214,7 +234,7 @@ export function normalizeOrderForClient(orderDoc) {
       order?.dispatch?.deliveryPartnerId || order?.deliveryPartnerId || null,
     rating: order?.ratings?.seller?.rating ?? order?.rating ?? null,
     deliveryState: {
-      ...(order?.deliveryState || {}),
+      ...(withoutDeliveryPhotos(order?.deliveryState) || {}),
       currentLocation: order?.lastRiderLocation?.coordinates?.length >= 2 ? {
         lat: order.lastRiderLocation.coordinates[1],
         lng: order.lastRiderLocation.coordinates[0]

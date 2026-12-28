@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { Link } from "react-router-dom"
 import { useAdminBase } from "@store/components/admin/useAdminPanel"
-import { Eye, MapPin, Package, User, Phone, Mail, Calendar, Clock, Truck, CreditCard, X, Receipt, CheckCircle2, History, Banknote, ExternalLink } from "lucide-react"
+import { Eye, MapPin, Package, User, Phone, Mail, Calendar, Clock, Truck, CreditCard, X, Receipt, Camera, CheckCircle2, History, Banknote, ExternalLink } from "lucide-react"
 import {
   Dialog,
   DialogContent,
@@ -14,6 +14,7 @@ import { getTimelineStatusLabel, getTimelineRoleLabel } from "@store/utils/order
 import { computeDeliveryFeeGst, formatDeliveryFeeBreakdownSubtext, getDeliveryFeeTotal, resolveDeliveryFeeGst } from "@store/utils/deliveryFeeDisplay"
 import { getCartCompareItemTotal, getLineCompareUnitPrice } from "@store/utils/productVariants"
 import { DualMoney } from "@store/components/user/ProductPriceDisplay"
+import { resolveMediaUrl } from "@/shared/utils/mediaUrl"
 import OrderInvoicePanel from "./OrderInvoicePanel"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
@@ -88,6 +89,8 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order }) {
       : []
   const transaction = detail?.transaction || null
   const hyperlocal = detail?.hyperlocal || order?.hyperlocal || null
+  const deliveryPhotos = detail?.deliveryState?.deliveryPhotos || []
+  const deliveryPhotosAt = detail?.deliveryState?.deliveryPhotosAt || null
   const refundInfo = detail?.payment?.refund || order.payment?.refund || null
   const orderPricing = detail?.pricing || order.pricing || transaction?.pricing || {}
   const deliveryFeeBase = Number(
@@ -438,6 +441,39 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order }) {
                     Download
                   </a>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* Products photographed by the rider at the customer's door */}
+          {deliveryPhotos.length > 0 && (
+            <div className="border-t border-slate-200 pt-4">
+              <h3 className="text-sm font-semibold text-slate-700 mb-1 flex items-center gap-2">
+                <Camera className="w-4 h-4 text-orange-600" />
+                Delivery Photos
+              </h3>
+              {deliveryPhotosAt && (
+                <p className="text-xs text-slate-500 mb-3">
+                  Taken by the rider on {new Date(deliveryPhotosAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
+                </p>
+              )}
+              <div className="flex flex-wrap gap-3">
+                {deliveryPhotos.map((photo, index) => (
+                  <a
+                    key={photo}
+                    href={resolveMediaUrl(photo)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block w-32 h-32 rounded-lg overflow-hidden border border-slate-200 bg-slate-50 hover:border-orange-400"
+                  >
+                    <img
+                      src={resolveMediaUrl(photo)}
+                      alt={`Delivery photo ${index + 1}`}
+                      className="w-full h-full object-cover"
+                      loading="lazy"
+                    />
+                  </a>
+                ))}
               </div>
             </div>
           )}

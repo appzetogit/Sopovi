@@ -561,6 +561,7 @@ POST /api/v1/content/top-banners/multiple
 POST /api/v1/delivery/order-emergency-requests
 POST /api/v1/delivery/orders/:orderId/collect/cash
 POST /api/v1/delivery/orders/:orderId/collect/qr
+POST /api/v1/delivery/orders/:orderId/delivery-photos
 POST /api/v1/delivery/orders/:orderId/verify-drop-otp
 POST /api/v1/delivery/profile/photo-base64
 POST /api/v1/delivery/register

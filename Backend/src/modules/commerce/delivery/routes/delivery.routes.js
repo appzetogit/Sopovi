@@ -4,6 +4,10 @@ import express from 'express';
 import multer from 'multer';
 import { authMiddleware } from '../../../../core/auth/auth.middleware.js';
 import { requireRoles } from '../../../../core/roles/role.middleware.js';
+import { ValidationError } from '../../../../core/auth/errors.js';
+import { uploadRateLimiter } from '../../../../middleware/rateLimit.js';
+import { uploadUpTo } from '../../../../middleware/upload.js';
+import { MAX_DELIVERY_PHOTOS } from '../../orders/services/order-delivery.service.js';
 import * as orderController from '../../orders/controllers/order.controller.js';
 import { registerDeliveryPartnerController, updateDeliveryPartnerProfileController, updateDeliveryPartnerBankDetailsController, listSupportTicketsController, createSupportTicketController, getSupportTicketByIdController, listOrderEmergencyRequestsController, createOrderEmergencyRequestController, getOrderEmergencyRequestController, updateDeliveryPartnerDetailsController, updateDeliveryPartnerProfilePhotoBase64Controller, updateAvailabilityController, getWalletController, createWithdrawalRequestController, createCashDepositOrderController, verifyCashDepositPaymentController, getEarningsController, getTripHistoryController, getPocketDetailsController, getEmergencyHelpController, getCashLimitController, getDeliveryReferralStatsController, getActiveEarningAddonsController, deleteDeliveryPartnerAccountController, getOwnKycController } from '../controllers/delivery.controller.js';
 import { getPublicFormSchemaController } from '../controllers/driverRegistrationField.controller.js';
@@ -32,6 +36,18 @@ const uploadFields = docUpload.fields([
     { name: 'selfiePhoto', maxCount: 1 },
     { name: 'upiQrCode', maxCount: 1 }
 ]);
+
+/** Photos of the products at the customer's door; the app shows these messages as they are. */
+const deliveryPhotoUpload = (req, res, next) =>
+    uploadUpTo(MAX_DELIVERY_PHOTOS).array('photos', MAX_DELIVERY_PHOTOS)(req, res, (err) => {
+        if (!err) return next();
+        const tooMany = err.code === 'LIMIT_FILE_COUNT' || (err.code === 'LIMIT_UNEXPECTED_FILE' && err.field === 'photos');
+        if (tooMany) return next(new ValidationError(`You can upload up to ${MAX_DELIVERY_PHOTOS} photos.`));
+        if (/unexpected end of form|multipart/i.test(String(err.message || ''))) {
+            return next(new ValidationError('The upload was cut off before it finished. Please try again.'));
+        }
+        return next(err);
+    });
 
 // Public: admin-defined registration form schema (fields + documents, grouped by page).
 router.get('/registration-fields', getPublicFormSchemaController);
@@ -91,6 +107,7 @@ router.patch('/orders/:orderId/reached-pickup', authMiddleware, requireRoles('DE
 router.patch('/orders/:orderId/confirm-pickup', authMiddleware, requireRoles('DELIVERY_PARTNER'), orderController.confirmPickupDeliveryController);
 router.patch('/orders/:orderId/reached-drop', authMiddleware, requireRoles('DELIVERY_PARTNER'), orderController.confirmReachedDropDeliveryController);
 router.post('/orders/:orderId/verify-drop-otp', authMiddleware, requireRoles('DELIVERY_PARTNER'), orderController.verifyDropOtpDeliveryController);
+router.post('/orders/:orderId/delivery-photos', authMiddleware, requireRoles('DELIVERY_PARTNER'), uploadRateLimiter, deliveryPhotoUpload, orderController.uploadDeliveryPhotosController);
 router.patch('/orders/:orderId/complete', authMiddleware, requireRoles('DELIVERY_PARTNER'), orderController.completeDeliveryController);
 router.patch('/orders/:orderId/status', authMiddleware, requireRoles('DELIVERY_PARTNER'), orderController.updateOrderStatusDeliveryController);
 router.post('/orders/:orderId/collect/qr', authMiddleware, requireRoles('DELIVERY_PARTNER'), orderController.createCollectQrController);

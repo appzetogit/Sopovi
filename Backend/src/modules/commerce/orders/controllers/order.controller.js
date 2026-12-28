@@ -320,6 +320,15 @@ export async function verifyDropOtpDeliveryController(req, res, next) {
     }
 }
 
+export async function uploadDeliveryPhotosController(req, res, next) {
+    try {
+        const photos = await orderService.saveDeliveryPhotos(req.params.orderId, req.user?.userId, req.files || []);
+        return sendResponse(res, 200, 'Delivery photos saved', { photos });
+    } catch (err) {
+        next(err);
+    }
+}
+
 export async function completeDeliveryController(req, res, next) {
     try {
         const deliveryPartnerId = req.user?.userId;

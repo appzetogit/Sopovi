@@ -1,5 +1,7 @@
 import { deliveryMilestone, riderAssigned } from '../../shared/notificationCopy.js';
 import mongoose from 'mongoose';
+import sharp from 'sharp';
+import { deleteStoredFile, saveImageFile } from '../../../../services/storage.service.js';
 import { Order } from '../models/order.model.js';
 import { Seller } from '../../seller/models/seller.model.js';
 import { OrderTransaction } from '../models/orderTransaction.model.js';
@@ -34,6 +36,7 @@ import {
   sanitizeOrderForDeliveryPartner,
   TERMINAL_ORDER_STATUSES,
   isStatusAdvance,
+  withoutDeliveryPhotos,
 } from './order.helpers.js';
 const DELIVERY_ORDER_BASE_SELECT = [
   '_id',
@@ -103,12 +106,13 @@ function emitOrderUpdate(order, deliveryPartnerId) {
         orderMongoId: order._id?.toString?.(),
         orderId: order._id.toString(),
         orderStatus: order.orderStatus,
-        deliveryState: order.deliveryState,
+        deliveryState: withoutDeliveryPhotos(order.deliveryState),
         deliveryVerification: dv,
       };
+      // The rider's app keeps its own photos; the store and customer never get them.
       io.to(rooms.delivery(deliveryPartnerId)).emit(
         'order_status_update',
-        payload,
+        { ...payload, deliveryState: order.deliveryState },
       );
       io.to(rooms.seller(order.sellerId)).emit(
         'order_status_update',
@@ -953,12 +957,12 @@ export async function confirmReachedDropDelivery(orderId, deliveryPartnerId) {
     dropOtp: { required: true, verified: false },
   };
 
-  order.deliveryState = {
-    ...(order.deliveryState?.toObject?.() || order.deliveryState || {}),
-    currentPhase: 'at_drop',
-    status: 'reached_drop',
-    reachedDropAt: order.deliveryState?.reachedDropAt || new Date(),
-  };
+  // Field by field: rewriting the whole object would undo a photo upload saved meanwhile.
+  order.set({
+    'deliveryState.currentPhase': 'at_drop',
+    'deliveryState.status': 'reached_drop',
+    'deliveryState.reachedDropAt': order.deliveryState?.reachedDropAt || new Date(),
+  });
 
   if (!alreadyAtDrop) {
     pushStatusHistory(order, {
@@ -1028,6 +1032,104 @@ export async function verifyDropOtpDelivery(orderId, deliveryPartnerId, otp) {
   return { order: sanitizeOrderForDeliveryPartner(order) };
 }
 
+const DELIVERY_PHOTO_FOLDER = 'delivery/proof';
+export const MAX_DELIVERY_PHOTOS = 5;
+
+/** The photo's real type, read from its bytes: the type a phone sends may be missing or wrong. */
+async function readPhotoType(file) {
+  const format = await sharp(file.buffer).metadata().then((m) => m.format, () => null);
+  if (format !== 'jpeg' && format !== 'png') {
+    throw new ValidationError('Only JPEG and PNG images are allowed.');
+  }
+  return `image/${format}`;
+}
+
+/** Removes photo files that no order points at any more. Never throws. */
+async function removeDeliveryPhotoFiles(urls = []) {
+  await Promise.all(urls.map(async (url) => {
+    const name = String(url || '').match(/\/delivery\/proof\/([\w.-]+)$/)?.[1];
+    if (!name) return;
+    await deleteStoredFile(`${DELIVERY_PHOTO_FOLDER}/${name}`)
+      .catch((err) => logger.warn(`Old delivery photo ${name} not removed: ${err?.message || err}`));
+  }));
+}
+
+function assertCanAddDeliveryPhotos(order, deliveryPartnerId) {
+  if (!order) throw new NotFoundError('Order not found');
+  if (order.dispatch?.deliveryPartnerId?.toString() !== String(deliveryPartnerId)) {
+    throw new ForbiddenError('Not your order');
+  }
+  if (TERMINAL_ORDER_STATUSES.includes(order.orderStatus)) {
+    throw new ValidationError('This order is already closed.');
+  }
+  if (order.deliveryState?.currentPhase !== 'at_drop') {
+    throw new ValidationError('Confirm that you have reached the customer first.');
+  }
+}
+
+/**
+ * Saves the rider's photos of the products at the customer's door. The new set
+ * replaces the old one, so an app that sends the same photos twice is harmless.
+ */
+export async function saveDeliveryPhotos(orderId, deliveryPartnerId, files = []) {
+  const identity = buildOrderIdentityFilter(orderId);
+  const loadOrder = () => (identity
+    ? Order.findOne(identity).select('orderStatus dispatch.deliveryPartnerId deliveryState').lean()
+    : null);
+  const order = await loadOrder();
+  assertCanAddDeliveryPhotos(order, deliveryPartnerId);
+
+  if (!files.length) throw new ValidationError('Please add a photo of the products.');
+  if (files.length > MAX_DELIVERY_PHOTOS) {
+    throw new ValidationError(`You can upload up to ${MAX_DELIVERY_PHOTOS} photos.`);
+  }
+  // All are checked before any is written.
+  const types = await Promise.all(files.map(readPhotoType));
+
+  const results = await Promise.allSettled(
+    files.map((file, i) => saveImageFile({ ...file, mimetype: types[i] }, DELIVERY_PHOTO_FOLDER)),
+  );
+  const photos = results.filter((r) => r.status === 'fulfilled').map((r) => r.value.url);
+
+  let previous;
+  try {
+    const failed = results.find((r) => r.status === 'rejected');
+    if (failed) throw failed.reason;
+
+    // Saving takes a moment, so the order is checked again as part of the write.
+    previous = await Order.findOneAndUpdate(
+      {
+        _id: order._id,
+        'dispatch.deliveryPartnerId': order.dispatch.deliveryPartnerId,
+        orderStatus: { $nin: TERMINAL_ORDER_STATUSES },
+        'deliveryState.currentPhase': 'at_drop',
+      },
+      { $set: { 'deliveryState.deliveryPhotos': photos, 'deliveryState.deliveryPhotosAt': new Date() } },
+      { new: false },
+    ).select('deliveryState').lean();
+    if (!previous) {
+      assertCanAddDeliveryPhotos(await loadOrder(), deliveryPartnerId);
+      throw new ValidationError('The order just changed. Please try again.');
+    }
+  } catch (err) {
+    await removeDeliveryPhotoFiles(photos);
+    throw err;
+  }
+
+  await removeDeliveryPhotoFiles(previous.deliveryState?.deliveryPhotos);
+  return photos;
+}
+
+/**
+ * With REQUIRE_DELIVERY_PHOTO=true a rider cannot finish without a photo. Off
+ * until riders have the app that takes them: the old one could finish nothing.
+ */
+function assertDeliveryPhotoTaken(order) {
+  if (process.env.REQUIRE_DELIVERY_PHOTO === 'true' && !order.deliveryState?.deliveryPhotos?.length) {
+    throw new ValidationError('Upload a photo of the products before completing delivery.');
+  }
+}
+
 export async function completeDelivery(orderId, deliveryPartnerId, body = {}) {
   const identity = buildOrderIdentityFilter(orderId);
   const order = await Order.findOne(identity).select('+deliveryOtp');
@@ -1077,6 +1179,8 @@ export async function completeDelivery(orderId, deliveryPartnerId, body = {}) {
     );
   }
 
+  assertDeliveryPhotoTaken(order);
+
   const from = order.orderStatus;
   const nextStatus = 'delivered';
   if (!isStatusAdvance(from, nextStatus)) {
@@ -1098,12 +1202,12 @@ export async function completeDelivery(orderId, deliveryPartnerId, body = {}) {
   }
 
   order.orderStatus = 'delivered';
-  order.deliveryState = {
-    ...(order.deliveryState?.toObject?.() || order.deliveryState || {}),
-    currentPhase: 'delivered',
-    status: 'delivered',
-    deliveredAt: new Date(),
-  };
+  // Field by field: rewriting the whole object would undo a photo upload saved meanwhile.
+  order.set({
+    'deliveryState.currentPhase': 'delivered',
+    'deliveryState.status': 'delivered',
+    'deliveryState.deliveredAt': new Date(),
+  });
 
   if (ratings) {
     order.ratings = {
@@ -1185,6 +1289,7 @@ export async function updateOrderStatusDelivery(orderId, deliveryPartnerId, orde
   if (!isStatusAdvance(from, orderStatus)) {
       throw new ValidationError(`Current order status '${from}' is further ahead than '${orderStatus}'. Order cannot be moved backwards.`);
   }
+  if (orderStatus === 'delivered') assertDeliveryPhotoTaken(order);
   order.orderStatus = orderStatus;
   pushStatusHistory(order, {
     byRole: 'DELIVERY_PARTNER',

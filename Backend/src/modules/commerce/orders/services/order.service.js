@@ -77,6 +77,8 @@ import {
   toGeoPoint,
   pushStatusHistory,
   normalizeOrderForClient,
+  deliveryPhotoFields,
+  withoutDeliveryPhotos,
   applyAggregateRating,
   buildDeliverySocketPayload,
   notifySellerNewOrder,
@@ -1380,6 +1382,7 @@ export async function getOrderById(
 
   if (admin) {
     const out = normalizeOrderForClient(order);
+    out.deliveryState = { ...out.deliveryState, ...deliveryPhotoFields(order) };
     out.transaction = await buildAdminTransactionView(order._id);
     return out;
   }
@@ -2527,6 +2530,10 @@ export async function verifyDropOtpDelivery(orderId, deliveryPartnerId, otp) {
   return deliveryService.verifyDropOtpDelivery(orderId, deliveryPartnerId, otp);
 }
 
+export async function saveDeliveryPhotos(orderId, deliveryPartnerId, files) {
+  return deliveryService.saveDeliveryPhotos(orderId, deliveryPartnerId, files);
+}
+
 export async function completeDelivery(orderId, deliveryPartnerId, body = {}) {
   return deliveryService.completeDelivery(orderId, deliveryPartnerId, body);
 }
@@ -3111,12 +3118,12 @@ export async function markOrderDeliveredAdmin(orderId, adminId, note = "", { sou
 
     order.orderStatus = "delivered";
     order.acceptanceDeadlineAt = null;
-    order.deliveryState = {
-        ...(order.deliveryState?.toObject?.() || order.deliveryState || {}),
-        currentPhase: "delivered",
-        status: "delivered",
-        deliveredAt: order.deliveryState?.deliveredAt || new Date(),
-    };
+    // Field by field: rewriting the whole object would undo a photo upload saved meanwhile.
+    order.set({
+        "deliveryState.currentPhase": "delivered",
+        "deliveryState.status": "delivered",
+        "deliveryState.deliveredAt": order.deliveryState?.deliveredAt || new Date(),
+    });
 
     if (normalizedPaymentMethod === "cash" && prevPaymentStatus === "cod_pending") {
         order.payment.status = "paid";
@@ -3172,7 +3179,7 @@ export async function markOrderDeliveredAdmin(orderId, adminId, note = "", { sou
                 orderMongoId: order._id.toString(),
                 orderId: order._id.toString(),
                 orderStatus: "delivered",
-                deliveryState: order.deliveryState,
+                deliveryState: withoutDeliveryPhotos(order.deliveryState),
                 message: deliveredCopy.body,
                 title: deliveredCopy.title,
             };

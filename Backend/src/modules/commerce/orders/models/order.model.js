@@ -203,7 +203,10 @@ const deliveryStateSchema = new mongoose.Schema(
         reachedPickupAt: { type: Date, default: null },
         reachedDropAt: { type: Date, default: null },
         pickedUpAt: { type: Date, default: null },
-        deliveredAt: { type: Date, default: null }
+        deliveredAt: { type: Date, default: null },
+        /** Photos of the products taken at the customer's door. Only the rider and admins may see them. */
+        deliveryPhotos: { type: [String], default: [] },
+        deliveryPhotosAt: { type: Date, default: null }
     },
     { _id: false }
 );

@@ -1,5 +1,6 @@
 import { sendResponse } from '../../../../utils/response.js';
 import { validateFulfilmentModeQuery } from '../../admin/validators/adminPanel.validator.js';
+import { getShipmentLabelSeller } from '../services/courierBooking.service.js';
 import * as orderService from '../services/order.service.js';
 import * as orderPaymentLedgerService from '../services/orderPaymentLedger.service.js';
 import {
@@ -226,6 +227,17 @@ export async function createOrderShipmentSellerController(req, res, next) {
             dimensions: req.body?.dimensions,
         });
         return sendResponse(res, 200, 'Shipment created successfully', result);
+    } catch (err) {
+        next(err);
+    }
+}
+
+/** POST /seller/orders/:orderId/shipment/label: the label again; never books anything. */
+export async function shipmentLabelSellerController(req, res, next) {
+    try {
+        const refresh = req.body?.refresh === true || req.body?.refresh === 'true';
+        const result = await getShipmentLabelSeller(req.params.orderId, req.user?.userId, { refresh });
+        return sendResponse(res, 200, 'Label ready', result);
     } catch (err) {
         next(err);
     }

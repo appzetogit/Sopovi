@@ -85,7 +85,7 @@ export default function Shipments() {
   }
 
   const cancel = async (row) => {
-    const reason = window.prompt(`Cancel shipment AWB ${row.shipment?.awb}? Reason (optional):`, "")
+    const reason = window.prompt(`Cancel shipment ${row.shipment?.awb ? `AWB ${row.shipment.awb}` : "(no AWB yet)"}? Reason (optional):`, "")
     if (reason === null) return
     setBusy(row._id)
     try {

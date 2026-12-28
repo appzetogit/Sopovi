@@ -4,9 +4,9 @@
 Only then does the app let them finish the delivery. This replaces the old "tick every
 product" list at pickup.
 
-> **Status:** the backend code and its tests are ready, but it is **not released yet**. Until
-> it is, the upload answers 404 on staging and live. Section 7 says how to tell that 404 from
-> a real one.
+> **Status on live, 28 Dec 2026** (`https://sopovi.com/api/v1`): the upload endpoint is
+> **released**. The compulsory switch is off (section 6). Staging was not updated, so
+> there the upload answers 404. Section 7 says how to tell that 404 from a real one.
 
 This touches only the **delivery app**. The customer and seller apps do not change, and they
 never receive these photos.
@@ -395,9 +395,9 @@ order it answers 400. A delivered order is no longer in
 
 ---
 
-## 7. While the endpoint is not released
+## 7. A server without the endpoint
 
-Until the release the upload gives a 404. Let the rider continue, so deliveries do not stop.
+On a server that does not have the endpoint yet, such as staging, the upload gives a 404. Let the rider continue, so deliveries do not stop.
 Those photos are **not saved**, so do not show "Photos saved".
 
 There are two different 404s:

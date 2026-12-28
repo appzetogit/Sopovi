@@ -19,6 +19,8 @@ const STATUS_MAP = {
     'PICKED UP': 'picked_up',
     'IN TRANSIT': 'in_transit',
     'OUT FOR DELIVERY': 'out_for_delivery',
+    // Handed over and moving: some couriers never send 'IN TRANSIT' at once.
+    SHIPPED: 'in_transit',
     DELIVERED: 'delivered',
     CANCELED: 'cancelled',
     CANCELLED: 'cancelled',
@@ -29,12 +31,17 @@ const STATUS_MAP = {
     RTO: 'rto_initiated',
     'RTO INITIATED': 'rto_initiated',
     'RTO IN TRANSIT': 'rto_in_transit',
-    'RTO IN-TRANSIT': 'rto_in_transit',
     'RTO OFD': 'rto_in_transit',
     'RTO NDR': 'rto_in_transit',
     'RTO DELIVERED': 'rto_delivered',
     'RTO ACKNOWLEDGED': 'rto_delivered',
 };
+
+/** One spelling per status: 'In-Transit', 'IN_TRANSIT' and 'in transit' are the same word. */
+const statusWord = (v) => String(v || '').trim().toUpperCase().replace(/[-_\s]+/g, ' ');
+
+/** Longest wait for one Shiprocket call; a booking makes several. */
+const CALL_TIMEOUT_MS = 20_000;
 
 /** Our NDR actions -> Shiprocket's /ndr/{awb}/action `action` values. */
 const NDR_ACTIONS = { reattempt: 're-attempt', rto: 'return' };
@@ -58,7 +65,7 @@ export class ShiprocketProvider extends ShippingProvider {
 
     async authToken() {
         if (this.token && Date.now() - this.tokenAt < TOKEN_TTL_MS) return this.token;
-        const res = await this.fetch(`${BASE}/auth/login`, {
+        const res = await this.send(`${BASE}/auth/login`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ email: this.email, password: this.password }),
@@ -70,16 +77,35 @@ export class ShiprocketProvider extends ShippingProvider {
         return this.token;
     }
 
+    /** fetch with a time limit; no answer at all is marked `unavailable`. */
+    async send(url, options) {
+        try {
+            return await this.fetch(url, { ...options, signal: AbortSignal.timeout(CALL_TIMEOUT_MS) });
+        } catch (err) {
+            const reason = err?.name === 'TimeoutError' ? 'no answer in time' : err?.message || 'network error';
+            throw Object.assign(new Error(`Shiprocket did not answer: ${reason}`), { unavailable: true });
+        }
+    }
+
     async call(method, path, payload) {
-        const token = await this.authToken();
-        const res = await this.fetch(`${BASE}${path}`, {
+        const request = async () => this.send(`${BASE}${path}`, {
             method,
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await this.authToken()}` },
             body: payload ? JSON.stringify(payload) : undefined,
         });
+        let res = await request();
+        if (res.status === 401) {
+            // The login ran out early. The call was refused, not done, so it is safe to repeat once.
+            this.token = null;
+            res = await request();
+            if (res.status === 401) this.token = null;
+        }
         const body = await res.json().catch(() => ({}));
-        if (res.status === 401) this.token = null;
-        if (!res.ok) throw new Error(`Shiprocket ${path} failed: ${body.message || res.status}`);
+        if (!res.ok) {
+            throw Object.assign(new Error(`Shiprocket ${path} failed: ${body.message || res.status}`), {
+                unavailable: res.status >= 500 || res.status === 429 || res.status === 401,
+            });
+        }
         return body;
     }
 
@@ -120,8 +146,11 @@ export class ShiprocketProvider extends ShippingProvider {
     }
 
     async couriersFor(originPincode, destPincode, weightGrams, { cod = false, dimensions } = {}) {
+        const origin = String(originPincode || this.pickupPincode || '').trim();
+        // Asked without a pickup pincode, Shiprocket answers "no courier" for every address.
+        if (!origin) throw new Error('No pickup pincode to check delivery from');
         const q = new URLSearchParams({
-            pickup_postcode: String(originPincode || this.pickupPincode || ''),
+            pickup_postcode: origin,
             delivery_postcode: String(destPincode || ''),
             weight: String(kg(weightGrams)),
             cod: this.isCodFlag(cod) ? '1' : '0',
@@ -186,11 +215,26 @@ export class ShiprocketProvider extends ShippingProvider {
         return nickname;
     }
 
+    /** Refuses incomplete store or customer details before anything is sent. */
+    validateBooking(o) {
+        resolveDestination(o);
+        if (o.sellerAddress) resolvePickup(o);
+    }
+
     /**
-     * Creates the order in Shiprocket, assigns an AWB (Shiprocket picks the
-     * courier by the account's rules), then asks for a pickup and a label.
+     * Booking in one go. Orders are booked step by step instead
+     * (courierBooking.service.js), so a failed step can be continued.
      */
     async createShipment(o) {
+        const { providerOrderId, shipmentId } = await this.createOrder(o);
+        const assigned = await this.assignAwb(shipmentId);
+        await this.requestPickup(shipmentId).catch((err) => logger.warn(`Shiprocket pickup for ${shipmentId}: ${err.message}`));
+        const labelUrl = await this.generateLabel(shipmentId).catch(() => '');
+        return { shipmentId, providerOrderId, ...assigned, labelUrl, provider: this.name };
+    }
+
+    /** Step 1: the order in Shiprocket. `o.orderId` is our reference for it. */
+    async createOrder(o) {
         const items = (o.items || []).map((i, n) => ({
             name: i.name,
             sku: i.sku || `${i.itemId || 'item'}-${n}`,
@@ -224,26 +268,60 @@ export class ShiprocketProvider extends ShippingProvider {
             ...this.resolveDimensions(o.dimensions),
             weight: kg(o.weightGrams),
         });
-        const shipmentId = created.shipment_id;
-        const assigned = await this.call('POST', '/courier/assign/awb', { shipment_id: shipmentId });
-        const awbData = assigned?.response?.data || {};
-        if (!awbData.awb_code) throw new Error(`Shiprocket could not assign a courier: ${assigned?.message || 'no AWB'}`);
-        await this.requestPickup(shipmentId).catch((err) => logger.warn(`Shiprocket pickup for ${shipmentId}: ${err.message}`));
-        const label = await this.call('POST', '/courier/generate/label', { shipment_id: [shipmentId] }).catch(() => ({}));
+        if (!created.shipment_id) throw new Error(`Shiprocket did not create the order: ${created.message || 'no shipment id'}`);
+        return { providerOrderId: String(created.order_id || ''), shipmentId: String(created.shipment_id) };
+    }
+
+    /**
+     * The order Shiprocket holds under our reference, or null. Tells a retry
+     * whether an earlier create went through although its answer was lost.
+     */
+    async findOrderByReference(reference) {
+        const body = await this.call('GET', `/orders?search=${encodeURIComponent(reference)}`);
+        const matches = (Array.isArray(body?.data) ? body.data : []).filter((o) => String(o.channel_order_id) === String(reference));
+        const isCancelled = (o) => /^cancel/i.test(String(o.status || ''));
+        const found = matches.find((o) => !isCancelled(o)) || matches[0];
+        if (!found) return null;
+        const s = found.shipments?.[0] || {};
         return {
-            shipmentId: String(shipmentId),
-            providerOrderId: String(created.order_id || ''),
-            awb: awbData.awb_code,
-            courierName: awbData.courier_name || 'Shiprocket',
-            labelUrl: label?.label_url || '',
-            etd: awbData.etd ? new Date(awbData.etd) : null,
-            provider: this.name,
+            providerOrderId: String(found.id || ''),
+            shipmentId: String(s.id || ''),
+            awb: String(s.awb || ''),
+            courierName: String(s.courier || s.sr_courier_name || '') || 'Shiprocket',
+            cancelled: isCancelled(found),
         };
     }
 
+    /** Step 2: a courier and its tracking number (Shiprocket picks by the account's rules). */
+    async assignAwb(shipmentId) {
+        const assigned = await this.call('POST', '/courier/assign/awb', { shipment_id: shipmentId });
+        const data = assigned?.response?.data || {};
+        if (!data.awb_code) {
+            const why = data.awb_assign_error || assigned?.message || 'no courier is available';
+            throw new Error(`Shiprocket could not assign a courier: ${why}`);
+        }
+        return {
+            awb: String(data.awb_code),
+            courierName: data.courier_name || 'Shiprocket',
+            etd: data.etd ? new Date(data.etd) : null,
+        };
+    }
+
+    /** Step 3: asks the courier to collect. Already asked counts as done. */
     async requestPickup(shipmentId) {
-        const body = await this.call('POST', '/courier/generate/pickup', { shipment_id: [shipmentId] });
-        return { success: true, pickupToken: body?.response?.pickup_token_number || null };
+        try {
+            const body = await this.call('POST', '/courier/generate/pickup', { shipment_id: [shipmentId] });
+            return { success: true, pickupToken: body?.response?.pickup_token_number || null };
+        } catch (err) {
+            if (/already/i.test(err.message)) return { success: true, pickupToken: null };
+            throw err;
+        }
+    }
+
+    /** Step 4: the label's link, or '' when Shiprocket has none yet. Safe to repeat. */
+    async generateLabel(shipmentId) {
+        const body = await this.call('POST', '/courier/generate/label', { shipment_id: [shipmentId] });
+        return String(body?.label_url || '');
     }
 
     /** Takes the Shiprocket order id (`providerOrderId`), not the shipment id. */
@@ -315,10 +393,12 @@ export class ShiprocketProvider extends ShippingProvider {
         const body = await this.call('GET', `/courier/track/awb/${encodeURIComponent(awb)}`);
         const data = body?.tracking_data || {};
         const track = data.shipment_track?.[0] || {};
-        const raw = String(track.current_status || '').toUpperCase();
+        const raw = statusWord(track.current_status);
         const activities = data.shipment_track_activities || [];
         // No status yet (just booked) is not 'in transit': that would tell the customer it has shipped.
-        const currentStatus = STATUS_MAP[raw] || raw.toLowerCase().replace(/\s+/g, '_');
+        // Whole words only: 'OUT FOR PICKUP' is not picked up and 'RTO DELIVERED' is not delivered.
+        const currentStatus = STATUS_MAP[raw] || raw.toLowerCase().replace(/ /g, '_');
+        if (raw && !STATUS_MAP[raw]) logger.info(`Shiprocket status '${raw}' (AWB ${awb}) is not mapped; the order is left as it is`);
         // NDR details: Shiprocket reports attempts on the track and the reason in the activity.
         const ndrActs = activities.filter((a) => /undelivered|ndr|attempt/i.test(`${a['sr-status-label'] || ''} ${a.status || ''} ${a.activity || ''}`));
         const ndr = currentStatus === 'undelivered' || ndrActs.length

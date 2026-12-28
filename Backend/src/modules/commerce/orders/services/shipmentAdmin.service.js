@@ -2,7 +2,7 @@ import mongoose from 'mongoose';
 import { Order } from '../models/order.model.js';
 import { Seller } from '../../seller/models/seller.model.js';
 import { ValidationError, NotFoundError } from '../../../../core/auth/errors.js';
-import { getShippingProviderFor } from '../../delivery/services/shipping/index.js';
+import { getShippingProvider, getShippingProviderFor } from '../../delivery/services/shipping/index.js';
 import { buildPaginationOptions, buildPaginatedResult } from '../../../../utils/helpers.js';
 import { logger } from '../../../../utils/logger.js';
 import {
@@ -10,14 +10,38 @@ import {
     canExposeOrderToSeller,
     isStatusAdvance,
     normalizeOrderForClient,
+    notifyOwnersSafely,
+    withoutBookingState,
 } from './order.helpers.js';
 import { bookOrderShipment, markOrderDeliveredAdmin } from './order.service.js';
+import { BOOKING_BUSY, bookingLockFree, clearedBooking, isBookingInProgress, isHalfBooked } from './courierBooking.service.js';
+import { getIO, rooms } from '../../../../config/socket.js';
+import { orderNo } from '../../shared/notificationCopy.js';
 import { captureTrackingEvents } from './courierOps.service.js';
 
 /** Order statuses a courier shipment can be booked from. */
 const BOOKABLE_STATUSES = ['confirmed', 'preparing', 'ready_for_pickup'];
 /** Courier statuses after which a shipment can no longer be cancelled. */
 const UNCANCELLABLE = ['picked_up', 'in_transit', 'out_for_delivery', 'delivered', 'returned', 'undelivered', 'rto_initiated', 'rto_in_transit', 'rto_delivered', 'rto_received'];
+
+/** Courier statuses that mean the parcel has left the store. */
+const LEFT_THE_STORE = ['picked_up', 'in_transit', 'out_for_delivery', 'undelivered', 'rto_initiated', 'rto_in_transit', 'rto_delivered'];
+
+/**
+ * A parcel booked with the test courier while a real one is active now: nobody
+ * will ever collect it, whatever its status says.
+ */
+const isStrandedTestParcel = (s) =>
+    Boolean(s?.awb)
+    && (s.provider === 'mock' || (!s.provider && /^mock/i.test(s.courierName || '')))
+    && getShippingProvider().name !== 'mock';
+
+const canCancelShipment = (o) => {
+    const s = o.shipment;
+    if (o.orderStatus === 'delivered') return false;
+    if (!s?.awb) return isHalfBooked(s) && Boolean(s.providerOrderId);
+    return !UNCANCELLABLE.includes(s.status) || isStrandedTestParcel(s);
+};
 
 const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -40,10 +64,10 @@ function shipmentRow(o, sellers) {
         seller: seller ? { _id: String(seller._id), name: seller.sellerName || seller.shopName || '' } : null,
         customer: { name: o.customerName || o.deliveryAddress?.fullName || o.deliveryAddress?.name || '', phone: o.customerPhone || '' },
         destination: { city: o.deliveryAddress?.city || '', pincode: o.deliveryAddress?.zipCode || '' },
-        shipment: s,
+        shipment: withoutBookingState(s),
         shipmentStatus: !s ? 'not_booked' : s.status || (s.awb ? 'manifested' : 'not_booked'),
         canBook: !s?.awb && BOOKABLE_STATUSES.includes(o.orderStatus) && canExposeOrderToSeller(o),
-        canCancel: Boolean(s?.awb) && o.orderStatus !== 'delivered' && !UNCANCELLABLE.includes(s.status),
+        canCancel: canCancelShipment(o),
     };
 }
 
@@ -120,9 +144,10 @@ export async function trackShipmentAdmin(orderId, adminId) {
     const currentStatus = String(tracking?.currentStatus || '').toLowerCase();
     const now = new Date();
     if (currentStatus) {
-        // An RTO the seller already received stays received whatever the courier says.
+        // An RTO the seller already received stays received whatever the courier
+        // says, and a late scan never takes a delivered parcel back.
         await Order.updateOne(
-            { _id: order._id, 'shipment.awb': awb, 'shipment.status': { $ne: 'rto_received' } },
+            { _id: order._id, 'shipment.awb': awb, 'shipment.status': { $nin: ['rto_received', 'delivered'] } },
             { $set: { 'shipment.status': currentStatus, 'shipment.lastTrackedAt': now } }
         );
     }
@@ -135,14 +160,15 @@ export async function trackShipmentAdmin(orderId, adminId) {
 
     // Once the courier has the parcel the order is on its way: the customer's
     // page says Shipped and it can no longer be cancelled as if still at the store.
-    if (['picked_up', 'in_transit', 'out_for_delivery'].includes(currentStatus) && isStatusAdvance(order.orderStatus, 'picked_up') && !String(order.orderStatus).includes('cancel')) {
-        await Order.updateOne(
+    if (LEFT_THE_STORE.includes(currentStatus) && isStatusAdvance(order.orderStatus, 'picked_up') && !String(order.orderStatus).includes('cancel')) {
+        const moved = await Order.updateOne(
             { _id: order._id, orderStatus: order.orderStatus },
             {
                 $set: { orderStatus: 'picked_up' },
                 $push: { statusHistory: { at: now, byRole: 'SYSTEM', from: order.orderStatus, to: 'picked_up', note: `Courier picked up (AWB ${awb})` } },
             },
         );
+        if (moved.modifiedCount) tellShipped(order, { returning: currentStatus.startsWith('rto_') });
     }
 
     let orderDelivered = false;
@@ -160,10 +186,33 @@ export async function trackShipmentAdmin(orderId, adminId) {
         orderId: order.order_id || String(order._id),
         awb,
         orderStatus: fresh?.orderStatus || order.orderStatus,
-        shipment: fresh?.shipment || order.shipment,
+        shipment: withoutBookingState(fresh?.shipment || order.shipment),
         tracking,
         orderDelivered,
     };
+}
+
+/** Once, when the order becomes picked_up: the customer is told, both apps refresh. */
+function tellShipped(order, { returning = false } = {}) {
+    const { courierName = 'The courier', awb } = order.shipment;
+    const title = `Order ${orderNo(order)} shipped`;
+    const body = `${courierName} has your parcel. Tracking number ${awb}.`;
+    const ids = { orderId: String(order._id), orderMongoId: String(order._id), orderStatus: 'picked_up' };
+    // First heard of on its way back: "shipped" would be the wrong news.
+    if (order.userId && !returning) {
+        notifyOwnersSafely([{ ownerType: 'USER', ownerId: String(order.userId) }], {
+            title, body, data: { type: 'order_status_update', ...ids },
+        })?.catch?.(() => {});
+    }
+    try {
+        const io = getIO();
+        if (!io) return;
+        const payload = { ...ids, ...(returning ? {} : { title, message: body }) };
+        if (order.userId) io.to(rooms.user(order.userId)).emit('order_status_update', payload);
+        io.to(rooms.seller(order.sellerId)).emit('order_status_update', payload);
+    } catch (err) {
+        logger.warn(`Shipped socket update for ${order._id} failed: ${err?.message || err}`);
+    }
 }
 
 // Courier states after which there is nothing more to learn from tracking.
@@ -224,27 +273,36 @@ export async function bookShipmentAdmin(orderId, adminId, { weightGrams, dimensi
 export async function cancelShipmentAdmin(orderId, adminId, reason = '') {
     const order = await loadStandardOrder(orderId);
     const s = order.shipment || {};
-    if (!s.awb) throw new ValidationError('No active courier shipment to cancel');
-    if (order.orderStatus === 'delivered' || UNCANCELLABLE.includes(s.status)) {
+    const half = !s.awb && isHalfBooked(s) && Boolean(s.providerOrderId);
+    if (!s.awb && !half) throw new ValidationError('No active courier shipment to cancel');
+    if (!canCancelShipment(order)) {
         throw new ValidationError(`Shipment is already ${s.status || order.orderStatus} and cannot be cancelled`);
     }
+    if (await isBookingInProgress(order._id)) throw new ValidationError(BOOKING_BUSY);
 
     const provider = getShippingProviderFor(s);
+    if (s.provider && provider.name !== s.provider) {
+        throw new ValidationError(`This parcel was booked with ${s.provider}, which is switched off now.`);
+    }
     const result = await provider.cancelShipment(s.providerOrderId || s.shipmentId);
     if (result && result.success === false) {
         throw new ValidationError(result.message || 'Courier refused the cancellation');
     }
 
     const now = new Date();
+    // The test courier claimed to have collected it; the parcel is still at the store.
+    const to = isStrandedTestParcel(s) && order.orderStatus === 'picked_up' ? 'ready_for_pickup' : order.orderStatus;
+    const what = s.awb ? `AWB ${s.awb}` : 'not yet assigned an AWB';
     const updated = await Order.findOneAndUpdate(
-        { _id: order._id, 'shipment.awb': s.awb },
+        { _id: order._id, 'shipment.awb': s.awb || { $in: [null, ''] }, ...bookingLockFree() },
         {
             $set: {
+                orderStatus: to,
+                ...clearedBooking(s),
                 'shipment.status': 'cancelled',
                 'shipment.cancelledAt': now,
-                'shipment.cancelledAwb': s.awb,
+                ...(s.awb ? { 'shipment.cancelledAwb': s.awb } : {}),
                 'shipment.cancelReason': String(reason || '').slice(0, 300),
-                'shipment.awb': null,
             },
             $push: {
                 statusHistory: {
@@ -252,13 +310,13 @@ export async function cancelShipmentAdmin(orderId, adminId, reason = '') {
                     byRole: 'ADMIN',
                     byId: adminId || undefined,
                     from: order.orderStatus,
-                    to: order.orderStatus,
-                    note: `Courier shipment cancelled (AWB ${s.awb})${reason ? `: ${reason}` : ''}`,
+                    to,
+                    note: `Courier shipment cancelled (${what})${reason ? `: ${reason}` : ''}`,
                 },
             },
         },
         { new: true }
     );
     if (!updated) throw new ValidationError('Shipment changed while cancelling; refresh and try again');
-    return { order: normalizeOrderForClient(updated), shipment: updated.shipment };
+    return { order: normalizeOrderForClient(updated), shipment: withoutBookingState(updated.shipment) };
 }

@@ -5,6 +5,8 @@ import { ValidationError, NotFoundError } from '../../../../core/auth/errors.js'
 import { logger } from '../../../../utils/logger.js';
 import { restoreOrderStock } from './inventory.service.js';
 import { applyCheckoutShare, calculateOrderPricing, loadActiveFeeSettings, resolveCoupon, subtotalsByCategory } from './order-pricing.service.js';
+import { assertCourierAddress, courierAddressIssue } from '../../shared/courierAddress.js';
+import { assertCourierDelivers } from '../../catalog/services/deliveryEstimate.service.js';
 import { normalizeDeliveryAddress } from '../../shared/geo.utils.js';
 import { readAddressPoint, findZoneForPoint } from '../../shared/zoneServiceability.js';
 import {
@@ -212,6 +214,7 @@ export async function calculateCheckoutPricing(userId, dto = {}) {
     const sum = (key) => round2(childPricings.reduce((acc, c) => acc + (Number(c.pricing[key]) || 0), 0));
     return {
         fulfilmentMode,
+        ...(fulfilmentMode === 'standard' ? { addressIssue: await courierAddressIssue(deliveryAddress, { userId }) } : {}),
         subtotal: sum('subtotal'),
         tax: sum('tax'),
         packagingFee: sum('packagingFee'),
@@ -271,6 +274,16 @@ export async function createSplitCheckout(userId, dto = {}) {
     }
     if (paymentMethod === 'cash' && !(await cashOnDeliveryEnabled())) {
         throw new ValidationError('Cash on Delivery is not available right now. Please pay online.');
+    }
+
+    // Before coins, stock and payment: an order no courier can carry is refused here.
+    if (dto.fulfilmentMode === 'standard') {
+        await assertCourierAddress(deliveryAddress, { phone: dto.customerPhone, userId });
+        await assertCourierDelivers({
+            sellerIds: (Array.isArray(dto.items) ? dto.items : []).map((i) => i.sellerId || i.seller?._id || i.seller || ''),
+            pincode: String(deliveryAddress.zipCode).trim(),
+            cod: paymentMethod === 'cash',
+        });
     }
 
     const quote = await calculateCheckoutPricing(userId, { ...dto, paymentMethod, deliveryAddress });

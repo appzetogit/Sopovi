@@ -1,5 +1,8 @@
+import mongoose from 'mongoose';
 import { BusinessSettings } from '../../admin/models/businessSettings.model.js';
 import { getShippingProvider } from '../../delivery/services/shipping/index.js';
+import { Seller } from '../../seller/models/seller.model.js';
+import { ValidationError } from '../../../../core/auth/errors.js';
 import { getSellerTimezone } from '../../../../utils/timezone.js';
 import { logger } from '../../../../utils/logger.js';
 
@@ -17,7 +20,7 @@ import { logger } from '../../../../utils/logger.js';
 
 const DEFAULT_DAYS = { min: 2, max: 4 };
 const COURIER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-const courierCache = new Map(); // `${pincode}:${cod?1:0}` -> { at, days: number | null, serviceable }
+const courierCache = new Map(); // `${origin}:${pincode}:${cod?1:0}` -> { at, days: number | null, serviceable }
 
 export const clearDeliveryEstimateCache = () => courierCache.clear();
 
@@ -29,14 +32,16 @@ const settingDays = async () => {
     return { ...DEFAULT_DAYS };
 };
 
-const courierEstimate = async (pincode, { cod = false } = {}) => {
+const courierEstimate = async (pincode, { cod = false, origin = '' } = {}) => {
     const provider = getShippingProvider();
     if (!provider || provider.name === 'mock' || !pincode) return null;
-    const key = `${pincode}:${cod ? 1 : 0}`;
+    // Shiprocket needs to know where the parcel starts; without that it is no answer at all.
+    if (provider.name === 'shiprocket' && !origin && !provider.pickupPincode) return null;
+    const key = `${provider.name}:${origin}:${pincode}:${cod ? 1 : 0}`;
     const hit = courierCache.get(key);
     if (hit && Date.now() - hit.at < COURIER_CACHE_TTL_MS) return hit;
     try {
-        const result = await provider.checkServiceability(pincode, 500, undefined, { cod });
+        const result = await provider.checkServiceability(pincode, 500, origin || undefined, { cod });
         const days = Math.round(Number(result?.estimatedDays));
         const entry = {
             at: Date.now(),
@@ -54,6 +59,40 @@ const courierEstimate = async (pincode, { cod = false } = {}) => {
     }
 };
 
+/** The longest a customer placing an order waits for the courier's answer. */
+const CHECKOUT_WAIT_MS = 5000;
+
+const storePincodes = async (sellerIds) => {
+    const ids = sellerIds.map(String).filter((id) => mongoose.isValidObjectId(id));
+    const sellers = ids.length ? await Seller.find({ _id: { $in: ids } }).select('pincode location.pincode').lean() : [];
+    // The same order of preference as the booking itself.
+    return sellers.map((s) => String(s.location?.pincode || s.pincode || '').trim()).filter((p) => /^\d{6}$/.test(p));
+};
+
+/**
+ * Refuses a Shop order no courier would carry from its stores to `pincode`.
+ * Only a clear "no" refuses: without a real courier, a store pincode or an
+ * answer in time, the order goes through.
+ */
+export async function assertCourierDelivers({ sellerIds, pincode, cod = false }) {
+    const ask = async (origin, withCod) => {
+        let timer;
+        const late = new Promise((resolve) => { timer = setTimeout(() => resolve(null), CHECKOUT_WAIT_MS); });
+        const answer = await Promise.race([courierEstimate(pincode, { cod: withCod, origin }), late]);
+        clearTimeout(timer);
+        return answer?.serviceable !== false;
+    };
+    const provider = getShippingProvider();
+    if (!provider || provider.name === 'mock') return;
+    await Promise.all([...new Set(await storePincodes(sellerIds))].map(async (origin) => {
+        if (await ask(origin, cod)) return;
+        if (cod && (await ask(origin, false))) {
+            throw new ValidationError('Cash on Delivery is not available at this pincode. Please pay online.');
+        }
+        throw new ValidationError('Delivery is not available at this pincode.');
+    }));
+}
+
 /** YYYY-MM-DD of today + n days in the store's timezone. */
 export const localDatePlusDays = (days, now = new Date(), timeZone = getSellerTimezone()) => {
     const [y, m, d] = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
@@ -63,9 +102,10 @@ export const localDatePlusDays = (days, now = new Date(), timeZone = getSellerTi
     return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 };
 
-export async function getDeliveryEstimate({ pincode = '', cod = false, now = new Date() } = {}) {
+export async function getDeliveryEstimate({ pincode = '', cod = false, sellerId = '', now = new Date() } = {}) {
     const fallback = await settingDays();
-    const courier = await courierEstimate(pincode, { cod });
+    const [origin = ''] = sellerId ? await storePincodes([sellerId]) : [];
+    const courier = await courierEstimate(pincode, { cod, origin });
     let minDays = fallback.min;
     let maxDays = fallback.max;
     let source = 'default';

@@ -332,6 +332,11 @@ const orderSchema = new mongoose.Schema(
             type: mongoose.Schema.Types.Mixed,
             default: null
         },
+        /**
+         * Set while a courier is being booked (courierBooking.service.js), so two
+         * requests never book twice and nobody cancels halfway. Old ones expire.
+         */
+        courierBookingLockedAt: { type: Date, default: undefined, select: false },
         hyperlocal: {
             type: mongoose.Schema.Types.Mixed,
             default: null

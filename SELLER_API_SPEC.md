@@ -146,6 +146,7 @@ low-stock list includes variants counted on their own (with `variantId`).
 | PATCH | `/seller/orders/:orderId/status` | `{ orderStatus, note?, reason? }` |
 | POST | `/seller/orders/:orderId/resend-notification` | Re-alert riders for an order nobody has accepted |
 | POST | `/seller/orders/:orderId/shipment` | Create a shipment for the order |
+| POST | `/seller/orders/:orderId/shipment/label` | Shipping label again (`{ refresh? }`); never books |
 | GET | `/seller/orders/:orderId/shipment/track` | Track the shipment |
 | GET | `/seller/returns` | Return requests on the store's orders |
 

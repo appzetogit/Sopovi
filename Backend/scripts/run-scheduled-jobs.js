@@ -115,6 +115,8 @@ const start = async () => {
             try {
                 const { syncActiveShipmentTracking } = await import('../src/modules/commerce/orders/services/shipmentAdmin.service.js');
                 const results = await syncActiveShipmentTracking();
+                const { finishPendingCourierWork } = await import('../src/modules/commerce/orders/services/courierBooking.service.js');
+                Object.assign(results, await finishPendingCourierWork());
                 if (results.due) logger.info(`Courier tracking synced: ${JSON.stringify(results)}`);
             } catch (err) {
                 logger.error(`Courier tracking sync error: ${err.message}`);

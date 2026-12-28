@@ -57,9 +57,30 @@ export function deliveryPhotoFields(order) {
   };
 }
 
+/** The shipment without our own booking bookkeeping (courierBooking.service.js). */
+export function withoutBookingState(shipment) {
+  if (!shipment?.booking) return shipment;
+  const { booking: _booking, ...rest } = shipment;
+  return rest;
+}
+
+/**
+ * An order for the customer. The label carries the store's and customer's
+ * details and is the seller's to print; a booking still without a tracking
+ * number is not a shipment yet.
+ */
+export function orderForCustomer(order) {
+  const s = order?.shipment;
+  if (!s) return order;
+  if (!s.awb && !s.cancelledAwb) return { ...order, shipment: null };
+  const { labelUrl: _label, lastBookingError: _error, pickupRequestedAt: _pickup, booking: _booking, ...shipment } = s;
+  return { ...order, shipment };
+}
+
 export function sanitizeOrderForExternal(orderDoc) {
   const o = orderDoc?.toObject ? orderDoc.toObject() : { ...(orderDoc || {}) };
   delete o.deliveryOtp;
+  o.shipment = withoutBookingState(o.shipment);
   if (o.deliveryState) o.deliveryState = withoutDeliveryPhotos(o.deliveryState);
   const dv = o.deliveryVerification;
   if (dv && dv.dropOtp != null) {
@@ -222,6 +243,7 @@ export function normalizeOrderForClient(orderDoc) {
 
   return {
     ...order,
+    shipment: withoutBookingState(order?.shipment),
     orderMongoId: mongoId,
     orderId: displayId,
     status: order?.orderStatus || order?.status || "",

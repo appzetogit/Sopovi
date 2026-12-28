@@ -59,6 +59,8 @@ export const processMaintenanceJob = async (job) => {
         try {
             const { syncActiveShipmentTracking } = await import('../../modules/commerce/orders/services/shipmentAdmin.service.js');
             const results = await syncActiveShipmentTracking();
+            const { finishPendingCourierWork } = await import('../../modules/commerce/orders/services/courierBooking.service.js');
+            Object.assign(results, await finishPendingCourierWork());
             logger.info(`[BullMQ:maintenance] SHIPMENT_TRACKING_SYNC complete: ${JSON.stringify(results)}`);
         } catch (err) {
             logger.error(`[BullMQ:maintenance] SHIPMENT_TRACKING_SYNC failed: ${err.message}`);

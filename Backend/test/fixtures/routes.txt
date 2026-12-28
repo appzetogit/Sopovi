@@ -604,6 +604,7 @@ POST /api/v1/seller/onboarding-fee/order
 POST /api/v1/seller/orders/:orderId/invoice
 POST /api/v1/seller/orders/:orderId/resend-notification
 POST /api/v1/seller/orders/:orderId/shipment
+POST /api/v1/seller/orders/:orderId/shipment/label
 POST /api/v1/seller/products
 POST /api/v1/seller/profile/cover-images
 POST /api/v1/seller/profile/menu-image

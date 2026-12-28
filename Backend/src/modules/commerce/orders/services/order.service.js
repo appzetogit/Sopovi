@@ -20,6 +20,8 @@ import { DeliveryPartner } from '../../delivery/models/deliveryPartner.model.js'
 import { Zone } from '../../admin/models/zone.model.js';
 import { ValidationError, ForbiddenError, NotFoundError } from '../../../../core/auth/errors.js';
 import { reserveStockForItems, releaseReservations, restoreOrderStock } from './inventory.service.js';
+import { assertCourierAddress, courierAddressIssue } from '../../shared/courierAddress.js';
+import { assertCourierDelivers } from '../../catalog/services/deliveryEstimate.service.js';
 import { channelForMode } from '../../shared/channels.js';
 import { findZoneForPoint, readAddressPoint } from '../../shared/zoneServiceability.js';
 import { buildPaginationOptions, buildPaginatedResult } from '../../../../utils/helpers.js';
@@ -79,6 +81,8 @@ import {
   normalizeOrderForClient,
   deliveryPhotoFields,
   withoutDeliveryPhotos,
+  withoutBookingState,
+  orderForCustomer,
   applyAggregateRating,
   buildDeliverySocketPayload,
   notifySellerNewOrder,
@@ -86,8 +90,10 @@ import {
   isStatusAdvance,
   STATUS_PRIORITY,
 } from './order.helpers.js';
-import { getShippingProvider, getShippingProviderFor } from '../../delivery/services/shipping/index.js';
-import { orderDimensions, orderWeightGrams, parseDimensionsOverride, parseWeightOverride } from './shipmentWeight.js';
+import { getShippingProviderFor } from '../../delivery/services/shipping/index.js';
+import { bookOrderShipment, bookingLockFree, isBookingInProgress, isHalfBooked, releaseHalfBooking } from './courierBooking.service.js';
+
+export { bookOrderShipment };
 
 
 
@@ -562,9 +568,12 @@ export async function updateDispatchSettings(patch, adminId) {
 // ----- Calculate (validation + return pricing from payload) -----
 export async function calculateOrder(userId, dto) {
   const at = dto.scheduledAt ? new Date(dto.scheduledAt) : new Date();
-  return calculateOrderPricing(userId, dto, {
+  const result = await calculateOrderPricing(userId, dto, {
     at: Number.isNaN(at.getTime()) ? new Date() : at,
   });
+  if (dto.fulfilmentMode !== "standard") return result;
+  // Told now, refused only when the order is placed.
+  return { ...result, addressIssue: await courierAddressIssue(dto.deliveryAddress, { userId }) };
 }
 
 // Helper to safely convert string to ObjectId or throw ValidationError (400)
@@ -625,6 +634,21 @@ export async function createOrder(userId, dto, options = {}) {
       throw new ValidationError(
         'This address has no location saved. Please re-select it on the map.',
       );
+    }
+
+    // A courier needs a full address and a phone. Before the stock, the coupon
+    // and the payment, so a refusal leaves nothing behind.
+    const isShopOrder = (checkout?.fulfilmentMode || dto.fulfilmentMode) === "standard";
+    const courierPhone = isShopOrder
+      ? await assertCourierAddress(deliveryAddress, { phone: dto.customerPhone, userId })
+      : "";
+    // A split checkout has asked for all its stores already.
+    if (isShopOrder && !checkout) {
+      await assertCourierDelivers({
+        sellerIds: [sellerId],
+        pincode: String(deliveryAddress.zipCode).trim(),
+        cod: dto.paymentMethod === "cash",
+      });
     }
 
     // Zones bound rider delivery only; a Shop (courier) order ships anywhere.
@@ -813,7 +837,7 @@ export async function createOrder(userId, dto, options = {}) {
       })),
       deliveryAddress,
       customerName: String(dto.customerName || deliveryAddress.fullName || ""),
-      customerPhone: String(dto.customerPhone || deliveryAddress.phone || ""),
+      customerPhone: courierPhone || String(dto.customerPhone || deliveryAddress.phone || ""),
       pricing: normalizedPricing,
       payment,
       orderStatus: initialStatus,
@@ -1267,7 +1291,7 @@ export async function listOrdersUser(userId, query) {
   }
   return buildPaginatedResult({
     docs: docs.map((doc) => ({
-      ...normalizeOrderForClient(doc),
+      ...orderForCustomer(normalizeOrderForClient(doc)),
       latestReturn: latestReturn.get(String(doc._id)) || null,
     })),
     total,
@@ -1411,7 +1435,7 @@ export async function getOrderById(
   if (userId) {
     const drop = order.deliveryVerification?.dropOtp || {};
     const secret = String(order.deliveryOtp || "").trim();
-    const out = normalizeOrderForClient(order);
+    const out = orderForCustomer(normalizeOrderForClient(order));
     delete out.deliveryOtp;
     out.deliveryVerification = {
       ...(order.deliveryVerification || {}),
@@ -1638,7 +1662,7 @@ export async function resyncState(userId, role) {
       .lean();
 
     if (order) {
-      const out = normalizeOrderForClient(order);
+      const out = orderForCustomer(normalizeOrderForClient(order));
       // Re-add handover OTP if order is picked up
       if (
         (order.deliveryState?.currentPhase === "at_drop" || order.orderStatus === "picked_up") &&
@@ -1719,12 +1743,16 @@ export async function cancelOrder(orderId, userId, reason) {
     {
       _id: current._id,
       orderStatus: from,
-      $or: [{ "shipment.awb": { $exists: false } }, { "shipment.awb": null }, { "shipment.awb": "" }],
+      "shipment.awb": { $in: [null, ""] },
+      ...bookingLockFree(),
     },
     { $set: { orderStatus: "cancelled_by_user", cancellationReason: reasonText, cancelledBy: "user", cancelledAt: now } },
     { new: true },
   );
   if (!order) {
+    if (await isBookingInProgress(current._id)) {
+      throw new ValidationError("The store is handing this order to the courier right now. Please check again in a minute.");
+    }
     throw new ValidationError("Your order just moved on and can no longer be cancelled. Please refresh.");
   }
   pushStatusHistory(order, {
@@ -1767,6 +1795,8 @@ export async function cancelOrder(orderId, userId, reason) {
   }
 
   await order.save();
+
+  releaseCourierLeftover(order);
 
   // Cancelled before dispatch: the first-order offer can be used again.
   void releaseFirstOrderClaimIfVoid(order.checkoutId ? { checkoutId: order.checkoutId } : { orderId: order._id }).catch(() => {});
@@ -1937,7 +1967,7 @@ export async function submitOrderRatings(orderId, userId, dto) {
 
     // The controller responds with { order }, so returning nothing shipped
     // `order: undefined` on every successful rating.
-    return normalizeOrderForClient(order);
+    return orderForCustomer(normalizeOrderForClient(order));
 }
 
 /**
@@ -2121,14 +2151,26 @@ export async function listOrdersSeller(sellerId, query) {
  * steps until the order has been accepted. Nobody cancels a parcel a courier
  * already has: that shipment has to be cancelled first.
  */
+/** A cancelled order must not leave its half-made booking behind; the tracking job retries a failure. */
+function releaseCourierLeftover(order) {
+  if (!isHalfBooked(order.shipment)) return;
+  releaseHalfBooking(order._id).catch((err) => logger.warn(`Courier leftover of ${order._id}: ${err?.message || err}`));
+}
+
 /**
  * Moves the stored status only if it is still `from`. The order was loaded a
  * moment ago; a customer cancelling in between must not have that cancel
  * overwritten by an accept, nor stock restored and money refunded twice.
  */
 async function claimStatusChange(orderMongoId, from, to) {
-  const res = await Order.updateOne({ _id: orderMongoId, orderStatus: from }, { $set: { orderStatus: to } });
+  // Not while a courier is being booked, and no cancel once the parcel has an AWB.
+  const filter = { _id: orderMongoId, orderStatus: from, ...bookingLockFree() };
+  if (String(to).includes("cancel")) filter["shipment.awb"] = { $in: [null, ""] };
+  const res = await Order.updateOne(filter, { $set: { orderStatus: to } });
   if (!res.matchedCount) {
+    if (await isBookingInProgress(orderMongoId)) {
+      throw new ValidationError("A courier is being booked for this order right now. Please try again in a minute.");
+    }
     throw new ValidationError("This order was just updated by someone else. Refresh to see its current status.");
   }
 }
@@ -2246,6 +2288,7 @@ export async function updateOrderStatusSeller(
   }
 
   await order.save();
+  if (isCancel) releaseCourierLeftover(order);
 
   if (String(orderStatus) === "delivered") {
     try {
@@ -3001,6 +3044,7 @@ export async function updateOrderStatusAdmin(orderId, orderStatus, note = "", ad
 
     await order.save();
     if (String(orderStatus).includes("cancel")) {
+        releaseCourierLeftover(order);
         await cancelHyperlocalOrderIfAny(order, note || "Cancelled by support", "Seller");
     }
 
@@ -3271,123 +3315,6 @@ export async function createOrderShipmentSeller(orderId, sellerId, { weightGrams
   return bookOrderShipment(order, { byRole: 'SELLER', byId: sellerId, weightGrams, dimensions });
 }
 
-/**
- * Books a courier shipment for an order already loaded and checked by the
- * caller (seller or admin). Returns the existing shipment when one is booked.
- */
-const SHIPMENT_BOOKABLE = ['confirmed', 'preparing', 'ready_for_pickup'];
-// Orders with a booking in flight in this process: a double tap books once.
-const shipmentBookingsInFlight = new Set();
-
-export async function bookOrderShipment(order, { byRole = 'SELLER', byId = null, weightGrams, dimensions } = {}) {
-  if (order.shipment?.awb) {
-    return { order: normalizeOrderForClient(order), shipment: order.shipment };
-  }
-  if (order.fulfilmentMode !== 'standard') {
-    throw new ValidationError('Quick orders are delivered by a rider, not a courier.');
-  }
-  if (!SHIPMENT_BOOKABLE.includes(String(order.orderStatus))) {
-    throw new ValidationError(
-      order.orderStatus === 'created'
-        ? 'Accept the order before booking a courier.'
-        : `A courier can't be booked for an order that is '${order.orderStatus}'.`,
-    );
-  }
-  const key = String(order._id);
-  if (shipmentBookingsInFlight.has(key)) {
-    throw new ValidationError('A courier is already being booked for this order.');
-  }
-  shipmentBookingsInFlight.add(key);
-  try {
-    return await bookOrderShipmentNow(order, {
-      byRole,
-      byId,
-      weightGrams: parseWeightOverride(weightGrams),
-      dimensions: parseDimensionsOverride(dimensions),
-    });
-  } finally {
-    shipmentBookingsInFlight.delete(key);
-  }
-}
-
-async function bookOrderShipmentNow(order, { byRole, byId, weightGrams, dimensions }) {
-  const sellerId = order.sellerId;
-
-  const [seller, customer] = await Promise.all([
-    Seller.findById(sellerId)
-      .select('sellerName phone ownerPhone primaryContactNumber ownerEmail pincode location addressLine1 addressLine2 city state')
-      .lean(),
-    order.userId ? User.findById(order.userId).select('email').lean() : null,
-  ]);
-  const cashDue = order.payment?.method === 'cash' && order.payment?.status !== 'paid'
-    ? order.payment?.amountDue ?? order.pricing?.total ?? 0
-    : 0;
-  const provider = getShippingProvider();
-
-  let shipmentData;
-  try {
-    shipmentData = await provider.createShipment({
-      orderId: order.orderId || order._id.toString(),
-      originPincode: seller?.location?.pincode || seller?.pincode || '',
-      destPincode: order.deliveryAddress?.zipCode || '',
-      customerName: order.customerName,
-      customerPhone: order.customerPhone,
-      customerEmail: customer?.email || '',
-      deliveryAddress: order.deliveryAddress,
-      sellerId: String(sellerId || ''),
-      sellerName: seller?.sellerName,
-      sellerPhone: seller?.primaryContactNumber || seller?.ownerPhone || seller?.phone,
-      sellerEmail: seller?.ownerEmail || '',
-      sellerAddress: {
-        addressLine1: seller?.addressLine1 || seller?.location?.addressLine1 || '',
-        addressLine2: seller?.addressLine2 || seller?.location?.addressLine2 || '',
-        city: seller?.city || seller?.location?.city || '',
-        state: seller?.state || seller?.location?.state || '',
-      },
-      items: order.items,
-      subTotal: order.pricing?.subtotal,
-      orderTotal: order.pricing?.total,
-      codAmount: cashDue,
-      paymentMethod: order.payment?.method,
-      weightGrams: weightGrams ?? (await orderWeightGrams(order.items)),
-      dimensions: dimensions ?? (await orderDimensions(order.items)),
-    });
-  } catch (err) {
-    if (err instanceof ValidationError) throw err;
-    logger.error(`Courier booking for ${order._id} with ${provider.name} failed: ${err?.message || err}`);
-    throw new ValidationError(`The courier did not accept this booking: ${String(err?.message || 'unknown error').slice(0, 250)}`);
-  }
-  // Tracking and cancelling must go to this courier even if another is chosen later.
-  shipmentData = { ...shipmentData, provider: shipmentData.provider || provider.name };
-
-  order.shipment = shipmentData;
-  const prevStatus = order.orderStatus;
-  order.acceptanceDeadlineAt = null;
-  if (prevStatus === 'confirmed' || prevStatus === 'preparing') {
-    order.orderStatus = 'ready_for_pickup';
-    pushStatusHistory(order, {
-      from: prevStatus,
-      to: 'ready_for_pickup',
-      byRole,
-      byId,
-      note: `Courier shipment generated: ${shipmentData.courierName} (AWB: ${shipmentData.awb})`,
-    });
-  }
-
-  await order.save();
-  if (order.userId) {
-    notifyOwnerSafely(
-      { ownerType: 'USER', ownerId: String(order.userId) },
-      {
-        title: 'Your order is packed',
-        body: `${shipmentData.courierName} will pick it up soon. Tracking number ${shipmentData.awb}.`,
-        data: { type: 'shipment_booked', orderId: String(order._id), awb: String(shipmentData.awb || '') },
-      },
-    ).catch(() => {});
-  }
-  return { order: normalizeOrderForClient(order), shipment: shipmentData };
-}
-
 export async function trackOrderShipmentSeller(orderId, sellerId) {
   const identity = buildOrderIdentityFilter(orderId);
   const order = await Order.findOne({
@@ -3402,7 +3329,7 @@ export async function trackOrderShipmentSeller(orderId, sellerId) {
   }
 
   const tracking = await getShippingProviderFor(order.shipment).trackShipment(awb);
-  return { awb, shipment: order.shipment, tracking };
+  return { awb, shipment: withoutBookingState(order.shipment), tracking };
 }
 
 // ---- Activity log: these exports record who changed what (core/audit) ----

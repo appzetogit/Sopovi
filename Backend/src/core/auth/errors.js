@@ -52,3 +52,12 @@ export class LockedError extends Error {
         if (data !== undefined) this.data = data;
     }
 }
+
+/** Another company's service (a courier, a gateway) did not answer. */
+export class BadGatewayError extends Error {
+    constructor(message) {
+        super(message);
+        this.name = 'BadGatewayError';
+        this.statusCode = 502;
+    }
+}

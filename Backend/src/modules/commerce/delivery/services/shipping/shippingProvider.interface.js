@@ -31,6 +31,13 @@ export class ShippingProvider {
         throw new Error('createShipment must be implemented');
     }
 
+    /*
+     * A courier that books in several calls may also offer the steps on their
+     * own: validateBooking, createOrder, findOrderByReference, assignAwb and
+     * generateLabel. A provider with `createOrder` is booked step by step, each
+     * result saved, so a retry never creates a second order (see Shiprocket).
+     */
+
     /**
      * Request courier pickup.
      * @param {string} shipmentId

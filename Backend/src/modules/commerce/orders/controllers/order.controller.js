@@ -1,6 +1,7 @@
 import { sendResponse } from '../../../../utils/response.js';
 import { validateFulfilmentModeQuery } from '../../admin/validators/adminPanel.validator.js';
 import { getShipmentLabelSeller } from '../services/courierBooking.service.js';
+import { trackOrderShipmentSeller, trackOrderShipmentUser } from '../services/shipmentTracking.service.js';
 import * as orderService from '../services/order.service.js';
 import * as orderPaymentLedgerService from '../services/orderPaymentLedger.service.js';
 import {
@@ -247,7 +248,17 @@ export async function trackOrderShipmentSellerController(req, res, next) {
     try {
         const sellerId = req.user?.userId;
         const orderId = req.params.orderId;
-        const result = await orderService.trackOrderShipmentSeller(orderId, sellerId);
+        const result = await trackOrderShipmentSeller(orderId, sellerId);
+        return sendResponse(res, 200, 'Shipment tracking retrieved', result);
+    } catch (err) {
+        next(err);
+    }
+}
+
+/** GET /orders/:orderId/shipment/track: the customer's courier, status and scans. */
+export async function trackOrderShipmentUserController(req, res, next) {
+    try {
+        const result = await trackOrderShipmentUser(req.params.orderId, req.user?.userId);
         return sendResponse(res, 200, 'Shipment tracking retrieved', result);
     } catch (err) {
         next(err);

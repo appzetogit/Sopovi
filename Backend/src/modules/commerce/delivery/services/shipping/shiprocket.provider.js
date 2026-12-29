@@ -14,28 +14,32 @@ import { logger } from '../../../../../utils/logger.js';
 const BASE = process.env.SHIPROCKET_BASE_URL || 'https://apiv2.shiprocket.in/v1/external';
 const TOKEN_TTL_MS = 9 * 24 * 60 * 60 * 1000; // tokens last 10 days
 
-const STATUS_MAP = {
-    'PICKUP SCHEDULED': 'manifested',
-    'PICKED UP': 'picked_up',
-    'IN TRANSIT': 'in_transit',
-    'OUT FOR DELIVERY': 'out_for_delivery',
-    // Handed over and moving: some couriers never send 'IN TRANSIT' at once.
-    SHIPPED: 'in_transit',
-    DELIVERED: 'delivered',
-    CANCELED: 'cancelled',
-    CANCELLED: 'cancelled',
-    // Failed delivery attempts (NDR) and return-to-origin legs.
-    UNDELIVERED: 'undelivered',
-    NDR: 'undelivered',
-    'DELIVERY FAILED': 'undelivered',
-    RTO: 'rto_initiated',
-    'RTO INITIATED': 'rto_initiated',
-    'RTO IN TRANSIT': 'rto_in_transit',
-    'RTO OFD': 'rto_in_transit',
-    'RTO NDR': 'rto_in_transit',
-    'RTO DELIVERED': 'rto_delivered',
-    'RTO ACKNOWLEDGED': 'rto_delivered',
+/** Shiprocket's words by our status. Words not here are logged and change nothing. */
+const STATUS_WORDS = {
+    manifested: [
+        'NEW', 'AWB ASSIGNED', 'LABEL GENERATED', 'PICKUP GENERATED', 'PICKUP SCHEDULED', 'PICKUP QUEUED',
+        'PICKUP RESCHEDULED', 'PICKUP EXCEPTION', 'PICKUP ERROR', 'MANIFESTED', 'MANIFEST GENERATED', 'SHIPMENT BOOKED', 'BOX PACKING',
+    ],
+    out_for_pickup: ['OUT FOR PICKUP'],
+    picked_up: ['PICKED UP', 'HANDOVER TO COURIER'],
+    // SHIPPED: handed over and moving; some couriers never send 'IN TRANSIT' at once.
+    in_transit: [
+        'SHIPPED', 'IN TRANSIT', 'REACHED AT DESTINATION HUB', 'REACHED DESTINATION HUB', 'REACHED WAREHOUSE',
+        'MISROUTED', 'DELAYED', 'IN FLIGHT', 'CONNECTION ALIGNED',
+    ],
+    out_for_delivery: ['OUT FOR DELIVERY'],
+    // Failed delivery attempts (NDR).
+    undelivered: ['UNDELIVERED', 'NDR', 'DELIVERY FAILED'],
+    delivered: ['DELIVERED'],
+    lost: ['LOST'],
+    damaged: ['DAMAGED'],
+    destroyed: ['DESTROYED', 'DISPOSED OFF'],
+    cancelled: ['CANCELED', 'CANCELLED', 'CANCELLED BEFORE DISPATCHED'],
+    rto_initiated: ['RTO', 'RTO INITIATED'],
+    rto_in_transit: ['RTO IN TRANSIT', 'RTO OFD', 'RTO OUT FOR DELIVERY', 'RTO NDR', 'RTO UNDELIVERED'],
+    rto_delivered: ['RTO DELIVERED', 'RTO ACKNOWLEDGED'],
 };
+const STATUS_MAP = Object.fromEntries(Object.entries(STATUS_WORDS).flatMap(([ours, words]) => words.map((w) => [w, ours])));
 
 /** One spelling per status: 'In-Transit', 'IN_TRANSIT' and 'in transit' are the same word. */
 const statusWord = (v) => String(v || '').trim().toUpperCase().replace(/[-_\s]+/g, ' ');
@@ -45,6 +49,17 @@ const CALL_TIMEOUT_MS = 20_000;
 
 /** Our NDR actions -> Shiprocket's /ndr/{awb}/action `action` values. */
 const NDR_ACTIONS = { reattempt: 're-attempt', rto: 'return' };
+
+/** Shiprocket's times are Indian and name no zone; the server's own zone must not matter. */
+export function istDate(value) {
+    const v = String(value ?? '').trim();
+    if (!v) return null;
+    const local = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)$/.exec(v);
+    const date = new Date(local ? `${local[1]}T${local[2]}+05:30` : v);
+    return Number.isNaN(date.getTime()) ? null : date;
+}
+/** Now in India as 'YYYY-MM-DD HH:mm', for order_date. */
+const istNow = () => new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 16).replace('T', ' ');
 
 const kg = (grams) => Math.max(0.1, (Number(grams) || 500) / 1000);
 
@@ -248,7 +263,7 @@ export class ShiprocketProvider extends ShippingProvider {
             : this.pickupLocation;
         const created = await this.call('POST', '/orders/create/adhoc', {
             order_id: String(o.orderId),
-            order_date: new Date().toISOString().slice(0, 16).replace('T', ' '),
+            order_date: istNow(),
             pickup_location: pickupLocation,
             billing_customer_name: dest.name,
             billing_last_name: '',
@@ -303,7 +318,7 @@ export class ShiprocketProvider extends ShippingProvider {
         return {
             awb: String(data.awb_code),
             courierName: data.courier_name || 'Shiprocket',
-            etd: data.etd ? new Date(data.etd) : null,
+            etd: istDate(data.etd),
         };
     }
 
@@ -350,7 +365,7 @@ export class ShiprocketProvider extends ShippingProvider {
         const phone = (v) => String(v || '').replace(/\D/g, '').slice(-10);
         const created = await this.call('POST', '/orders/create/return', {
             order_id: String(r.returnId),
-            order_date: new Date().toISOString().slice(0, 10),
+            order_date: istNow().slice(0, 10),
             pickup_customer_name: r.customerName || from.fullName || from.name || 'Customer',
             pickup_last_name: '',
             pickup_address: [from.street, from.additionalDetails].filter(Boolean).join(', '),
@@ -389,6 +404,24 @@ export class ShiprocketProvider extends ShippingProvider {
         };
     }
 
+    /**
+     * The order itself, for a parcel whose tracking is silent or cancelled:
+     * { cancelled, awb, courierName }. Its number differs from ours when the
+     * courier was changed in the panel.
+     */
+    async orderState(providerOrderId) {
+        const body = await this.call('GET', `/orders/show/${encodeURIComponent(providerOrderId)}`);
+        const data = body?.data || {};
+        if (!data.status) throw new Error(`Shiprocket gave no status for order ${providerOrderId}`);
+        const s = (Array.isArray(data.shipments) ? data.shipments.at(-1) : data.shipments) || {};
+        return {
+            // 'CANCELLATION REQUESTED' may still be refused.
+            cancelled: STATUS_MAP[statusWord(data.status)] === 'cancelled',
+            awb: String(s.awb || data.awb_data?.awb || ''),
+            courierName: String(s.courier || s.sr_courier_name || ''),
+        };
+    }
+
     async trackShipment(awb) {
         const body = await this.call('GET', `/courier/track/awb/${encodeURIComponent(awb)}`);
         const data = body?.tracking_data || {};
@@ -397,7 +430,9 @@ export class ShiprocketProvider extends ShippingProvider {
         const activities = data.shipment_track_activities || [];
         // No status yet (just booked) is not 'in transit': that would tell the customer it has shipped.
         // Whole words only: 'OUT FOR PICKUP' is not picked up and 'RTO DELIVERED' is not delivered.
-        const currentStatus = STATUS_MAP[raw] || raw.toLowerCase().replace(/ /g, '_');
+        // A cancelled number has no status, only the text "This AWB has been cancelled".
+        const isDead = !raw && /\bcancell?ed\b/i.test(String(data.error || ''));
+        const currentStatus = isDead ? 'cancelled' : STATUS_MAP[raw] || '';
         if (raw && !STATUS_MAP[raw]) logger.info(`Shiprocket status '${raw}' (AWB ${awb}) is not mapped; the order is left as it is`);
         // NDR details: Shiprocket reports attempts on the track and the reason in the activity.
         const ndrActs = activities.filter((a) => /undelivered|ndr|attempt/i.test(`${a['sr-status-label'] || ''} ${a.status || ''} ${a.activity || ''}`));
@@ -405,17 +440,18 @@ export class ShiprocketProvider extends ShippingProvider {
             ? {
                 attempts: Number(track.delivery_attempts ?? track.attempts) || Math.max(1, ndrActs.length),
                 reason: String(track.ndr_reason || ndrActs[0]?.activity || '').slice(0, 300),
-                at: ndrActs[0]?.date ? new Date(ndrActs[0].date) : new Date(),
+                at: istDate(ndrActs[0]?.date) || new Date(),
             }
             : null;
         return {
             currentStatus,
+            etd: istDate(data.etd) || istDate(track.edd),
             ndr,
             trackingEvents: activities.map((a) => ({
                 status: String(a['sr-status-label'] || a.status || '').toLowerCase(),
                 activity: a.activity,
                 location: a.location,
-                timestamp: a.date ? new Date(a.date) : null,
+                timestamp: istDate(a.date),
             })),
         };
     }

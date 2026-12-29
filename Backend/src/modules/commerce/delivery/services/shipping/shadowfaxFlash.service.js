@@ -362,30 +362,7 @@ export async function handleShadowfaxExpressWebhook(payload = {}, headers = {}) 
         logger.warn(`Shadowfax sent an unknown status '${String(reported).slice(0, 60)}' for ${order.shipment.awb}`);
         return { ignored: true, reason: 'unknown_status' };
     }
-    const cancelled = isOrderCancelled(order);
-    const now = new Date();
-    if (rawStatus) {
-        await Order.updateOne(
-            { _id: order._id, 'shipment.status': { $ne: 'rto_received' } },
-            { $set: { 'shipment.status': rawStatus, 'shipment.lastTrackedAt': now } },
-        );
-    }
-    if (tracking) {
-        const { captureTrackingEvents } = await import('../../../orders/services/courierOps.service.js');
-        await captureTrackingEvents(order._id, order.shipment.awb, tracking).catch(() => {});
-    }
-    if (!cancelled && ['picked_up', 'in_transit', 'out_for_delivery'].includes(rawStatus) && isStatusAdvance(order.orderStatus, 'picked_up')) {
-        await Order.updateOne(
-            { _id: order._id, orderStatus: order.orderStatus },
-            {
-                $set: { orderStatus: 'picked_up' },
-                $push: { statusHistory: { at: now, byRole: 'SYSTEM', from: order.orderStatus, to: 'picked_up', note: `Shadowfax status: ${rawStatus}` } },
-            },
-        );
-    }
-    if (!cancelled && rawStatus === 'delivered' && isStatusAdvance(order.orderStatus, 'delivered')) {
-        const { markOrderDeliveredAdmin } = await import('../../../orders/services/order.service.js');
-        await markOrderDeliveredAdmin(String(order._id), null, `Shadowfax webhook delivered (${awb})`, { source: 'courier' }).catch(() => {});
-    }
+    const { applyTracking } = await import('../../../orders/services/shipmentTracking.service.js');
+    await applyTracking(order, { ...(tracking || {}), currentStatus: rawStatus });
     return { updated: true, orderId: String(order._id), status: rawStatus };
 }

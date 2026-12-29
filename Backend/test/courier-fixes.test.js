@@ -183,7 +183,7 @@ test('a parcel is tracked and cancelled with the courier that has it, after the 
 
     const fx = [];
     shipping.setShippingProvider(shadowfax(fx));
-    await assert.rejects(() => orders.trackOrderShipmentSeller(String(id), String(sellerId)), /login is no longer saved/);
+    await assert.rejects(async () => (await import('../src/modules/commerce/orders/services/shipmentTracking.service.js')).trackOrderShipmentSeller(String(id), String(sellerId)), /login is no longer saved/);
     assert.equal(fx.length, 0, 'Shadowfax was not asked about a Shiprocket parcel');
 
     await db.collection('businesssettings').updateOne({}, { $set: { 'shiprocket.email': 'a@b.in', 'shiprocket.password': 'p' } }, { upsert: true });

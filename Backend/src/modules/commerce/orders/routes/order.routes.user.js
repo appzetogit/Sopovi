@@ -11,7 +11,8 @@ import {
     submitOrderRatingsController,
     getOrderDropOtpUserController,
     updateOrderInstructionsController,
-    getOrderRouteUserController
+    getOrderRouteUserController,
+    trackOrderShipmentUserController
 } from '../controllers/order.controller.js';
 import {
     calculateCheckoutController,
@@ -41,6 +42,7 @@ router.get('/:orderId/payments', getOrderPaymentsUserController);
 router.get('/:orderId/drop-otp', getOrderDropOtpUserController);
 // Live route from the rider's current position to their next stop, for the tracking map.
 router.get('/:orderId/route', getOrderRouteUserController);
+router.get('/:orderId/shipment/track', trackOrderShipmentUserController);
 router.get('/:orderId/returns', getOrderReturnsUserController);
 router.post('/:orderId/returns', createReturnUserController);
 router.get('/:orderId', getOrderByIdUserController);

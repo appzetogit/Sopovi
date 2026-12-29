@@ -8,24 +8,17 @@ import { logger } from '../../../../utils/logger.js';
 import {
     buildOrderIdentityFilter,
     canExposeOrderToSeller,
-    isStatusAdvance,
     normalizeOrderForClient,
-    notifyOwnersSafely,
     withoutBookingState,
 } from './order.helpers.js';
-import { bookOrderShipment, markOrderDeliveredAdmin } from './order.service.js';
+import { bookOrderShipment } from './order.service.js';
 import { BOOKING_BUSY, bookingLockFree, clearedBooking, isBookingInProgress, isHalfBooked } from './courierBooking.service.js';
-import { getIO, rooms } from '../../../../config/socket.js';
-import { orderNo } from '../../shared/notificationCopy.js';
-import { captureTrackingEvents } from './courierOps.service.js';
+import { AT_THE_STORE, LEFT_THE_STORE, trackAndApply } from './shipmentTracking.service.js';
 
 /** Order statuses a courier shipment can be booked from. */
-const BOOKABLE_STATUSES = ['confirmed', 'preparing', 'ready_for_pickup'];
+const BOOKABLE_STATUSES = AT_THE_STORE;
 /** Courier statuses after which a shipment can no longer be cancelled. */
-const UNCANCELLABLE = ['picked_up', 'in_transit', 'out_for_delivery', 'delivered', 'returned', 'undelivered', 'rto_initiated', 'rto_in_transit', 'rto_delivered', 'rto_received'];
-
-/** Courier statuses that mean the parcel has left the store. */
-const LEFT_THE_STORE = ['picked_up', 'in_transit', 'out_for_delivery', 'undelivered', 'rto_initiated', 'rto_in_transit', 'rto_delivered'];
+const UNCANCELLABLE = [...LEFT_THE_STORE, 'delivered', 'returned', 'rto_received'];
 
 /**
  * A parcel booked with the test courier while a real one is active now: nobody
@@ -140,47 +133,7 @@ export async function trackShipmentAdmin(orderId, adminId) {
     const awb = order.shipment?.awb;
     if (!awb) throw new ValidationError('No courier shipment booked for this order');
 
-    const tracking = await getShippingProviderFor(order.shipment).trackShipment(awb);
-    const currentStatus = String(tracking?.currentStatus || '').toLowerCase();
-    const now = new Date();
-    if (currentStatus) {
-        // An RTO the seller already received stays received whatever the courier
-        // says, and a late scan never takes a delivered parcel back.
-        await Order.updateOne(
-            { _id: order._id, 'shipment.awb': awb, 'shipment.status': { $nin: ['rto_received', 'delivered'] } },
-            { $set: { 'shipment.status': currentStatus, 'shipment.lastTrackedAt': now } }
-        );
-    }
-    // NDR (failed attempt) details and the start of an RTO leg.
-    try {
-        await captureTrackingEvents(order._id, awb, tracking);
-    } catch (err) {
-        logger.warn(`NDR/RTO capture for ${order._id} failed: ${err?.message || err}`);
-    }
-
-    // Once the courier has the parcel the order is on its way: the customer's
-    // page says Shipped and it can no longer be cancelled as if still at the store.
-    if (LEFT_THE_STORE.includes(currentStatus) && isStatusAdvance(order.orderStatus, 'picked_up') && !String(order.orderStatus).includes('cancel')) {
-        const moved = await Order.updateOne(
-            { _id: order._id, orderStatus: order.orderStatus },
-            {
-                $set: { orderStatus: 'picked_up' },
-                $push: { statusHistory: { at: now, byRole: 'SYSTEM', from: order.orderStatus, to: 'picked_up', note: `Courier picked up (AWB ${awb})` } },
-            },
-        );
-        if (moved.modifiedCount) tellShipped(order, { returning: currentStatus.startsWith('rto_') });
-    }
-
-    let orderDelivered = false;
-    if (currentStatus === 'delivered' && isStatusAdvance(order.orderStatus, 'delivered') && !String(order.orderStatus).includes('cancel')) {
-        try {
-            await markOrderDeliveredAdmin(String(order._id), adminId, `Courier tracking reports delivered (AWB ${awb})`, { source: 'courier' });
-            orderDelivered = true;
-        } catch (err) {
-            logger.warn(`Tracking-based delivery of ${order._id} skipped: ${err?.message || err}`);
-        }
-    }
-
+    const { tracking, orderDelivered } = await trackAndApply(order, { adminId });
     const fresh = await Order.findById(order._id).select('orderStatus shipment').lean();
     return {
         orderId: order.order_id || String(order._id),
@@ -192,31 +145,9 @@ export async function trackShipmentAdmin(orderId, adminId) {
     };
 }
 
-/** Once, when the order becomes picked_up: the customer is told, both apps refresh. */
-function tellShipped(order, { returning = false } = {}) {
-    const { courierName = 'The courier', awb } = order.shipment;
-    const title = `Order ${orderNo(order)} shipped`;
-    const body = `${courierName} has your parcel. Tracking number ${awb}.`;
-    const ids = { orderId: String(order._id), orderMongoId: String(order._id), orderStatus: 'picked_up' };
-    // First heard of on its way back: "shipped" would be the wrong news.
-    if (order.userId && !returning) {
-        notifyOwnersSafely([{ ownerType: 'USER', ownerId: String(order.userId) }], {
-            title, body, data: { type: 'order_status_update', ...ids },
-        })?.catch?.(() => {});
-    }
-    try {
-        const io = getIO();
-        if (!io) return;
-        const payload = { ...ids, ...(returning ? {} : { title, message: body }) };
-        if (order.userId) io.to(rooms.user(order.userId)).emit('order_status_update', payload);
-        io.to(rooms.seller(order.sellerId)).emit('order_status_update', payload);
-    } catch (err) {
-        logger.warn(`Shipped socket update for ${order._id} failed: ${err?.message || err}`);
-    }
-}
-
 // Courier states after which there is nothing more to learn from tracking.
-const TRACKING_DONE = ['delivered', 'cancelled', 'canceled', 'rto_delivered', 'rto_received', 'returned'];
+const CANCELLED = ['cancelled', 'canceled'];
+const TRACKING_DONE = ['delivered', ...CANCELLED, 'destroyed', 'rto_delivered', 'rto_received', 'returned'];
 
 /**
  * Refreshes tracking for active courier shipments not checked recently, so
@@ -229,9 +160,15 @@ export async function syncActiveShipmentTracking({ limit = 100, staleMinutes = 2
     const due = await Order.find({
         fulfilmentMode: 'standard',
         'shipment.awb': { $exists: true, $nin: [null, ''] },
-        'shipment.status': { $nin: TRACKING_DONE },
         orderStatus: { $nin: ['cancelled_by_user', 'cancelled_by_seller', 'cancelled_by_admin'] },
-        $or: [{ 'shipment.lastTrackedAt': null }, { 'shipment.lastTrackedAt': { $lt: staleBefore } }],
+        $and: [
+            { $or: [
+                { 'shipment.status': { $nin: TRACKING_DONE } },
+                // Marked cancelled but still holding its number: the order is stuck until it is freed.
+                { 'shipment.status': { $in: CANCELLED }, orderStatus: { $in: BOOKABLE_STATUSES } },
+            ] },
+            { $or: [{ 'shipment.lastTrackedAt': null }, { 'shipment.lastTrackedAt': { $lt: staleBefore } }] },
+        ],
     })
         .sort({ 'shipment.lastTrackedAt': 1, createdAt: 1 })
         .limit(Math.max(1, Math.min(Number(limit) || 100, 500)))

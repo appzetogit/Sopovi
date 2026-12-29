@@ -56,7 +56,7 @@ export function resolveDestination(o) {
     const a = o.deliveryAddress || {};
     const dest = {
         name: text(o.customerName || a.fullName || a.name) || 'Customer',
-        phone: phone10(o.customerPhone) || phone10(a.phone),
+        phone: [o.customerPhone, a.phone].map(phone10).find(validPhone) || '',
         address: [a.street, a.additionalDetails].map(text).filter(Boolean).join(', '),
         city: text(a.city),
         state: text(a.state),

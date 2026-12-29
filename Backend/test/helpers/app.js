@@ -40,8 +40,8 @@ export async function stopApp() {
 
 export const tokenFor = (role, id, extra = {}) => signAccessToken({ userId: String(id), role, ...extra });
 
-export async function call(method, path, { as, body } = {}) {
-    const headers = { 'content-type': 'application/json' };
+export async function call(method, path, { as, body, headers: extra } = {}) {
+    const headers = { 'content-type': 'application/json', ...extra };
     if (as) headers.authorization = `Bearer ${as}`;
     const res = await fetch(`${base}${path}`, {
         method,

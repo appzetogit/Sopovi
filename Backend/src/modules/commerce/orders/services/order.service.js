@@ -81,7 +81,6 @@ import {
   normalizeOrderForClient,
   deliveryPhotoFields,
   withoutDeliveryPhotos,
-  withoutBookingState,
   orderForCustomer,
   applyAggregateRating,
   buildDeliverySocketPayload,
@@ -90,7 +89,6 @@ import {
   isStatusAdvance,
   STATUS_PRIORITY,
 } from './order.helpers.js';
-import { getShippingProviderFor } from '../../delivery/services/shipping/index.js';
 import { bookOrderShipment, bookingLockFree, isBookingInProgress, isHalfBooked, releaseHalfBooking } from './courierBooking.service.js';
 
 export { bookOrderShipment };
@@ -3313,23 +3311,6 @@ export async function createOrderShipmentSeller(orderId, sellerId, { weightGrams
   }
 
   return bookOrderShipment(order, { byRole: 'SELLER', byId: sellerId, weightGrams, dimensions });
-}
-
-export async function trackOrderShipmentSeller(orderId, sellerId) {
-  const identity = buildOrderIdentityFilter(orderId);
-  const order = await Order.findOne({
-    ...identity,
-    sellerId: new mongoose.Types.ObjectId(sellerId),
-  });
-  if (!order) throw new NotFoundError("Order not found");
-
-  const awb = order.shipment?.awb;
-  if (!awb) {
-    throw new ValidationError("No courier shipment generated for this order yet");
-  }
-
-  const tracking = await getShippingProviderFor(order.shipment).trackShipment(awb);
-  return { awb, shipment: withoutBookingState(order.shipment), tracking };
 }
 
 // ---- Activity log: these exports record who changed what (core/audit) ----

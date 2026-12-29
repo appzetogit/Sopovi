@@ -24,6 +24,7 @@ import legacyRedirectRoutes from '../modules/commerce/catalog/routes/legacyRedir
 import chatRoutes from '../modules/commerce/chat/routes/chat.routes.js';
 import aiRoutes from '../modules/commerce/ai/routes/ai.routes.js';
 import { getCashbackSettingsPublicController } from '../modules/commerce/user/controllers/cashback.controller.js';
+import { courierUpdateWebhook } from '../modules/commerce/orders/services/shipmentTracking.service.js';
 import { config } from '../config/env.js';
 import { getRateLimitSummary } from '../middleware/rateLimit.js';
 import { recordOpen as recordCampaignPushOpen } from '../modules/commerce/campaigns/controllers/pushCampaign.controller.js';
@@ -95,6 +96,9 @@ router.post('/v1/delivery/webhooks/shadowfax-express', async (req, res, next) =>
         return next(err);
     }
 });
+
+// Shiprocket's parcel updates. It refuses addresses that name it; checked by a token.
+router.post('/v1/webhooks/courier-updates', courierUpdateWebhook);
 
 // Sellers and riders; each router guards its own routes.
 router.use('/v1/seller', sellerRoutes);

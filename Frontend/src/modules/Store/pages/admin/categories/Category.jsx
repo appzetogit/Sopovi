@@ -26,6 +26,9 @@ const defaultFormData = {
   type: "",
   zoneId: "global",
   commissionPercent: "",
+  gstRate: "",
+  gstAbovePrice: "",
+  gstRateAbove: "",
   parentId: "",
   attributeSetId: "",
   requiresFssai: false,
@@ -35,6 +38,16 @@ const refId = (value) => String(value?._id || value?.id || value || "").trim()
 
 const commissionText = (value) =>
   value === null || value === undefined || value === "" ? "Inherit" : `${Number(value)}%`
+
+const GST_SLABS = ["0", "0.25", "3", "5", "12", "18", "28", "40"]
+
+const toField = (value) => (value === null || value === undefined ? "" : String(value))
+
+const gstText = (category) => {
+  if (category?.gstRate === null || category?.gstRate === undefined) return "Inherit"
+  if (!category.gstAbovePrice) return `${category.gstRate}%`
+  return `${category.gstRate}% / ${category.gstRateAbove}% above ₹${Number(category.gstAbovePrice).toLocaleString("en-IN")}`
+}
 
 const approvalBadgeClass = (status) => {
   const value = String(status || "pending").toLowerCase()
@@ -239,6 +252,9 @@ export default function Category() {
         category?.commissionPercent === null || category?.commissionPercent === undefined
           ? ""
           : String(category.commissionPercent),
+      gstRate: toField(category?.gstRate),
+      gstAbovePrice: toField(category?.gstAbovePrice),
+      gstRateAbove: toField(category?.gstRateAbove),
       parentId: refId(category?.parentId),
       attributeSetId: refId(category?.attributeSetId),
       requiresFssai: category?.requiresFssai === true,
@@ -412,6 +428,12 @@ export default function Category() {
         imageUrl = payload?.url || imageUrl
       }
 
+      const gstLimit = String(formData.gstAbovePrice ?? "").trim()
+      if (formData.gstRate !== "" && (gstLimit === "") !== (formData.gstRateAbove === "")) {
+        toast.error("Enter both the price and the GST above it, or leave both empty")
+        return
+      }
+
       const commissionValue = String(formData.commissionPercent ?? "").trim()
       if (commissionValue !== "") {
         const n = Number(commissionValue)
@@ -429,6 +451,10 @@ export default function Category() {
         zoneId: formData.zoneId || "global",
         // Empty clears it: the category then inherits from its parent (or has none).
         commissionPercent: commissionValue === "" ? null : Number(commissionValue),
+        // Empty clears it: GST then comes from the parent, or from Fee Settings.
+        gstRate: formData.gstRate === "" ? null : Number(formData.gstRate),
+        gstAbovePrice: formData.gstRate === "" || gstLimit === "" ? null : Number(gstLimit),
+        gstRateAbove: formData.gstRate === "" || formData.gstRateAbove === "" ? null : Number(formData.gstRateAbove),
         // Empty = top level.
         parentId: formData.parentId || "",
         // Empty = inherit from the parent (or none).
@@ -524,11 +550,12 @@ export default function Category() {
           <table className="min-w-full table-fixed">
             <thead className="border-b border-slate-200 bg-slate-50">
               <tr>
-                <th className="w-[25%] px-5 py-4 text-left text-[11px] font-bold uppercase tracking-wider text-slate-600">Category</th>
-                <th className="w-[17%] px-4 py-4 text-left text-[11px] font-bold uppercase tracking-wider text-slate-600">Owner</th>
+                <th className="w-[22%] px-5 py-4 text-left text-[11px] font-bold uppercase tracking-wider text-slate-600">Category</th>
+                <th className="w-[13%] px-4 py-4 text-left text-[11px] font-bold uppercase tracking-wider text-slate-600">Owner</th>
                 <th className="w-[12%] px-4 py-4 text-left text-[11px] font-bold uppercase tracking-wider text-slate-600">Zone</th>
                 <th className="w-[8%] px-4 py-4 text-left text-[11px] font-bold uppercase tracking-wider text-slate-600">Commission</th>
-                <th className="w-[10%] px-4 py-4 text-center text-[11px] font-bold uppercase tracking-wider text-slate-600">Status</th>
+                <th className="w-[9%] px-4 py-4 text-left text-[11px] font-bold uppercase tracking-wider text-slate-600">GST</th>
+                <th className="w-[8%] px-4 py-4 text-center text-[11px] font-bold uppercase tracking-wider text-slate-600">Status</th>
                 <th className="w-[13%] px-4 py-4 text-left text-[11px] font-bold uppercase tracking-wider text-slate-600">Approval</th>
                 <th className="w-[20%] px-5 py-4 text-right text-[11px] font-bold uppercase tracking-wider text-slate-600">Actions</th>
               </tr>
@@ -536,14 +563,14 @@ export default function Category() {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="px-6 py-20 text-center">
+                  <td colSpan={8} className="px-6 py-20 text-center">
                     <Loader2 className="mx-auto h-8 w-8 animate-spin text-blue-600" />
                     <p className="mt-2 text-sm text-slate-500">Loading categories...</p>
                   </td>
                 </tr>
               ) : filteredCategories.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-6 py-20 text-center">
+                  <td colSpan={8} className="px-6 py-20 text-center">
                     <p className="text-lg font-semibold text-slate-700">No categories found</p>
                     <p className="mt-1 text-sm text-slate-500">Try a different search or create a new category.</p>
                   </td>
@@ -625,6 +652,9 @@ export default function Category() {
                         <span className={category?.commissionPercent == null ? "text-slate-400" : ""}>
                           {commissionText(category?.commissionPercent)}
                         </span>
+                      </td>
+                      <td className="px-4 py-5 text-sm font-medium text-slate-700">
+                        <span className={category?.gstRate == null ? "text-slate-400" : ""}>{gstText(category)}</span>
                       </td>
                       <td className="px-4 py-5 text-center">
                         <button
@@ -837,6 +867,49 @@ export default function Category() {
                           />
                           <p className="mt-1 text-xs text-slate-500">
                             Added on top of the seller's price: at 10%, a ₹500 item sells for ₹550 and the seller gets ₹500. Changing it changes customer prices at once. Used when the seller has no commission rule of its own.
+                          </p>
+                        </div>
+
+                        <div>
+                          <label htmlFor="category-gst" className="mb-2 block text-sm font-medium text-slate-700">GST %</label>
+                          <select
+                            id="category-gst"
+                            value={formData.gstRate}
+                            onChange={(event) => setFormData((prev) => ({ ...prev, gstRate: event.target.value }))}
+                            className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 outline-none focus:border-slate-900"
+                          >
+                            <option value="">Not set: use the parent's, or Fee Settings</option>
+                            {GST_SLABS.map((rate) => <option key={rate} value={rate}>{rate}%</option>)}
+                          </select>
+                          {formData.gstRate !== "" && (
+                            <div className="mt-3 grid grid-cols-2 gap-3">
+                              <label className="text-xs font-medium text-slate-600">
+                                One piece above ₹ (optional)
+                                <input
+                                  type="number"
+                                  min="1"
+                                  step="0.01"
+                                  value={formData.gstAbovePrice}
+                                  onChange={(event) => setFormData((prev) => ({ ...prev, gstAbovePrice: event.target.value }))}
+                                  className="mt-1 w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none focus:border-slate-900"
+                                  placeholder="For example 2500"
+                                />
+                              </label>
+                              <label className="text-xs font-medium text-slate-600">
+                                GST % above that price
+                                <select
+                                  value={formData.gstRateAbove}
+                                  onChange={(event) => setFormData((prev) => ({ ...prev, gstRateAbove: event.target.value }))}
+                                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:border-slate-900"
+                                >
+                                  <option value="">Same rate</option>
+                                  {GST_SLABS.map((rate) => <option key={rate} value={rate}>{rate}%</option>)}
+                                </select>
+                              </label>
+                            </div>
+                          )}
+                          <p className="mt-1 text-xs text-slate-500">
+                            Added in the cart on new orders, and used by sub-categories with no rate of their own. A product's own GST rate comes first. Ask your CA for the right rate.
                           </p>
                         </div>
 

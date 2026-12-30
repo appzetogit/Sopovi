@@ -150,7 +150,8 @@ const CATALOG = {
   ], { params: byPanel }),
   "/categories": one("Categories", "/admin/categories", "categories", [
     ["Category", "name"], ["Type", say("type")], ["Sub-category", (r) => Boolean(r.parentId)], ["Products", "itemCount", "number"],
-    ["Commission %", "commissionPercent", "number"], ["Needs FSSAI", "requiresFssai"],
+    ["Commission %", "commissionPercent", "number"],
+    ["GST %", "gstRate", "number"], ["GST changes above price", "gstAbovePrice", "money"], ["GST % above that price", "gstRateAbove", "number"], ["Needs FSSAI", "requiresFssai"],
     ["Made by", (r) => r.createdBySeller?.name || r.seller?.name || "Admin"], ["Active", "isActive"],
     ["Approval", say("approvalStatus")], ["Reject reason", "rejectionReason"],
   ]),

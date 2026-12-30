@@ -183,6 +183,9 @@ export const serializeCategoryForResponse = (category = {}, options = {}) => {
         /** Admin views only: the category's own attribute set (null = inherit / none) and FSSAI flag. */
         ...(options.currentSellerId ? {} : {
             attributeSetId: category.attributeSetId || null,
+            gstRate: category.gstRate ?? null,
+            gstAbovePrice: category.gstAbovePrice ?? null,
+            gstRateAbove: category.gstRateAbove ?? null,
             requiresFssai: category.requiresFssai === true,
         }),
         itemCount: options.includeCounts ? Number(stats?.totalProducts || 0) : undefined,

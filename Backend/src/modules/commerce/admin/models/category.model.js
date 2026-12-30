@@ -55,6 +55,14 @@ const categorySchema = new mongoose.Schema(
          * own; null falls back to the parent category, then to none.
          */
         commissionPercent: { type: Number, min: 0, max: 100, default: null },
+        /**
+         * GST of products here that have no rate of their own (shared/categoryGst.js);
+         * null falls back to the parent category, then to the fee settings. A piece
+         * that costs more than gstAbovePrice is taxed at gstRateAbove instead.
+         */
+        gstRate: { type: Number, min: 0, max: 100, default: null },
+        gstAbovePrice: { type: Number, min: 0, default: null },
+        gstRateAbove: { type: Number, min: 0, max: 100, default: null },
         isActive: { type: Boolean, default: true, index: true },
         sortOrder: { type: Number, default: 0, index: true }
     },

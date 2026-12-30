@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { Product } from '../../admin/models/product.model.js';
 import { commissionSplit, loadCommission } from '../../shared/commission.js';
+import { gstRateFor, loadCategoryGst } from '../../shared/categoryGst.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 import {
   effectiveStockFor,
@@ -111,7 +112,10 @@ export async function resolveOrderCartItems(sellerId, rawItems = [], { channel =
       }).lean()
     : [];
 
-  const commission = await loadCommission();
+  const [commission, categoryGst] = await Promise.all([
+    loadCommission(),
+    loadCategoryGst(productDocs.map((doc) => doc.categoryId)),
+  ]);
   const productById = new Map(productDocs.map((doc) => [String(doc._id), doc]));
 
   const resolved = [];
@@ -181,11 +185,9 @@ export async function resolveOrderCartItems(sellerId, rawItems = [], { channel =
         ...pricing,
         quantity,
         // Carried onto the line so tax is computed per product rather than at
-        // one rate for the whole basket. null defers to the order-wide rate.
-        gstRate:
-          productDoc.gstRate === null || productDoc.gstRate === undefined
-            ? null
-            : Number(productDoc.gstRate),
+        // one rate for the whole basket: the product's own rate, else its
+        // category's. null defers to the order-wide rate.
+        gstRate: gstRateFor(productDoc, pricing.price, categoryGst),
         brand: String(productDoc.brand || ''),
         packSize: String(productDoc.packSize || ''),
         // Snapshotted so category reporting survives a rename or a delete.

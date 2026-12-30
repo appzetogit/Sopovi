@@ -36,7 +36,11 @@ const upsertSchema = z.object({
     attributeSetId: z.string().max(100).nullable().optional(),
     requiresFssai: booleanQuerySchema.optional(),
     /** Empty string or null clears it (no category commission). */
-    commissionPercent: z.union([z.coerce.number().min(0).max(100), z.literal(''), z.null()]).optional()
+    commissionPercent: z.union([z.literal(''), z.null(), z.coerce.number().min(0).max(100)]).optional(),
+    /** GST of the category; empty string or null clears it. '' is tested first: coercing it would give 0. */
+    gstRate: z.union([z.literal(''), z.null(), z.coerce.number().min(0).max(100)]).optional(),
+    gstAbovePrice: z.union([z.literal(''), z.null(), z.coerce.number().min(0).max(10000000)]).optional(),
+    gstRateAbove: z.union([z.literal(''), z.null(), z.coerce.number().min(0).max(100)]).optional()
 });
 
 const rejectSchema = z.object({

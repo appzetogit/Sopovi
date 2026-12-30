@@ -1,5 +1,6 @@
 import { assertCustomerPriceWithinMrp, forCustomer, loadCommission } from '../../shared/commission.js';
 import mongoose from 'mongoose';
+import { categoryGstFields } from '../../shared/categoryGst.js';
 import { orderFulfilmentModeFilter } from '../validators/adminPanel.validator.js';
 import { applyCategoryAttributes } from './attribute.service.js';
 import { syncProductAvailability } from '../../orders/services/inventory.service.js';
@@ -3522,6 +3523,7 @@ export async function createCategory(body) {
         attributeSetId: await resolveAttributeSetId(body.attributeSetId),
         requiresFssai: body.requiresFssai === true || body.requiresFssai === 'true',
         commissionPercent: toCommissionPercent(body.commissionPercent),
+        ...categoryGstFields(body),
         // Admin-created categories are globally available immediately.
         approvalStatus: 'approved',
         isApproved: true,
@@ -3619,6 +3621,7 @@ export async function updateCategory(id, body) {
     if (body.attributeSetId !== undefined) doc.attributeSetId = await resolveAttributeSetId(body.attributeSetId);
     if (body.requiresFssai !== undefined) doc.requiresFssai = body.requiresFssai === true || body.requiresFssai === 'true';
     if (body.commissionPercent !== undefined) doc.commissionPercent = toCommissionPercent(body.commissionPercent);
+    Object.assign(doc, categoryGstFields(body, doc));
     if (body.parentId !== undefined) doc.parentId = await resolveCategoryParentId(body.parentId, doc._id);
     if (!doc.createdBySellerId && doc.sellerId) {
         doc.createdBySellerId = doc.sellerId;

@@ -6,6 +6,7 @@ import { logger } from '../../utils/logger.js';
 import { ServiceUnavailableError, ValidationError } from '../auth/errors.js';
 
 const SMS_TIMEOUT_MS = 15000;
+const SMS_GATEWAY_TIMEOUT_MS = 25000;
 const SMS_SEND_FAILED = 'We could not send the OTP right now. Please try again in a few minutes.';
 
 /**
@@ -144,11 +145,38 @@ export const sendSmsViaIndiaHub = async (phone, otp) => {
     }
 };
 
+const smsGatewayOn = () => Boolean(config.smsGatewayUrl && config.smsGatewayKey);
+
 /**
- * Sends SMS using the configured provider:
- * MSG91 if configured, otherwise falls back to SMS India Hub.
+ * Sends the code through the shared SMS service, which writes the approved text
+ * itself. Never tried again, and no other sender is tried after it: after a
+ * timeout the text may still arrive, and the customer would get two.
+ * @returns {Promise<boolean>} true when the message was accepted
+ */
+const sendViaSmsGateway = async (phone, otp) => {
+    try {
+        const response = await fetch(`${config.smsGatewayUrl}/v1/send-otp`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${config.smsGatewayKey}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ phone: toIndianMsisdn(phone).slice(-10), otp: String(otp), type: 'login' }),
+            signal: AbortSignal.timeout(SMS_GATEWAY_TIMEOUT_MS),
+        });
+        const answer = await response.json().catch(() => ({}));
+        if (!response.ok || !answer.success) throw new Error(`HTTP ${response.status} ${answer.message || ''}`.trim());
+        logger.info(`[SMS gateway] OTP accepted for ${phone}`);
+        return true;
+    } catch (error) {
+        logger.error(`[SMS gateway] OTP for ${phone} not sent: ${String(error.message).replaceAll(String(otp), '****')}`);
+        return false;
+    }
+};
+
+/**
+ * Sends SMS using the configured provider: the shared SMS service, else MSG91,
+ * else SMS India Hub directly.
  */
 export const sendSmsOtp = async (phone, otp) => {
+    if (smsGatewayOn()) return sendViaSmsGateway(phone, otp);
     if (config.msg91AuthKey && config.msg91OtpTemplateId) {
         return sendSmsViaMsg91(phone, otp);
     }

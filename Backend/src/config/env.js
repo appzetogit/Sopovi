@@ -89,6 +89,11 @@ export const config = {
     msg91OtpTemplateId: process.env.MSG91_OTP_TEMPLATE_ID,
     msg91SenderId: process.env.MSG91_SENDER_ID || 'BJTWKS',
 
+    // Shared SMS service: sends the text from this project's own SMS India Hub account.
+    // Used first when both are set (this server cannot reach SMS India Hub itself).
+    smsGatewayUrl: String(process.env.SMS_GATEWAY_URL || '').trim().replace(/\/+$/, ''),
+    smsGatewayKey: String(process.env.SMS_GATEWAY_KEY || '').trim(),
+
     // SMS India Hub
     smsIndiaHubUsername: process.env.SMS_INDIA_HUB_USERNAME,
     smsIndiaHubPassword: process.env.SMS_INDIA_HUB_PASSWORD,

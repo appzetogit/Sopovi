@@ -665,11 +665,20 @@ export const sendNotificationToOwner = async ({ ownerType, ownerId, payload, pla
     }
 };
 
+/** { ADMIN, 'GLOBAL' } means every active admin; there is no admin with that id. */
+const expandAdmins = async (targets) => {
+    const isAll = (t) => t?.ownerType === 'ADMIN' && t.ownerId === 'GLOBAL';
+    if (!targets.some(isAll)) return targets;
+    const admins = await Admin.find({ isActive: true }).select('_id').lean();
+    return targets.flatMap((t) => (isAll(t) ? admins.map((a) => ({ ...t, ownerId: String(a._id) })) : [t]));
+};
+
 export const sendNotificationToOwners = async (targets = [], payload = {}) => {
     // 🔍 Tip #6: Deduplicate targets by ownerType:ownerId before sending
     // This prevents duplicate notifications if the same person is listed twice (e.g. as USER and partner)
-    const uniqueTargets = Array.isArray(targets) 
-        ? [...new Map(targets.filter(t => t?.ownerType && t?.ownerId).map(t => [`${t.ownerType}:${t.ownerId}`, t])).values()]
+    const everyone = await expandAdmins(Array.isArray(targets) ? targets : []);
+    const uniqueTargets = everyone.length
+        ? [...new Map(everyone.filter(t => t?.ownerType && t?.ownerId).map(t => [`${t.ownerType}:${t.ownerId}`, t])).values()]
         : [];
 
     const results = [];

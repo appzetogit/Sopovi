@@ -18,7 +18,7 @@ beforeEach(async () => {
     calls = [];
     reply = () => new Response(JSON.stringify({ ErrorCode: '000', ErrorMessage: 'Done' }));
     globalThis.fetch = async (url) => { calls.push(new URL(url)); return reply(); };
-    Object.assign(config, { useDefaultOtp: false, reviewLoginPhones: [], msg91AuthKey: '', smsApiKey: '', smsIndiaHubUsername: 'panel', smsIndiaHubPassword: 'p#1 &x' });
+    Object.assign(config, { useDefaultOtp: false, reviewLoginPhones: [], smsGatewayUrl: '', smsGatewayKey: '', msg91AuthKey: '', smsApiKey: '', smsIndiaHubUsername: 'panel', smsIndiaHubPassword: 'p#1 &x' });
 });
 afterEach(() => { globalThis.fetch = realFetch; });
 
@@ -61,6 +61,35 @@ test('a failed SMS is reported, never shown as sent', async () => {
     for (const [i, f] of failures.entries()) {
         reply = f;
         await assert.rejects(createOrUpdateOtp(`987650001${i}`), (e) => e.name === 'ServiceUnavailableError' || e.statusCode === 503);
+    }
+});
+
+test('the shared SMS service is used first, once, and its refusal is reported', async () => {
+    Object.assign(config, { smsGatewayUrl: 'https://sms.example/sms', smsGatewayKey: 'gw-key', reviewLoginPhones: ['seller:9999900000'] });
+    const sent = [];
+    let answer = () => new Response(JSON.stringify({ success: true }));
+    globalThis.fetch = async (url, init) => { sent.push([String(url), init]); return answer(); };
+
+    const otp = await createOrUpdateOtp('+919123456789');
+    const [url, init] = sent[0];
+    assert.equal(url, 'https://sms.example/sms/v1/send-otp');
+    assert.equal(init.headers.Authorization, 'Bearer gw-key');
+    assert.deepEqual(JSON.parse(init.body), { phone: '9123456789', otp, type: 'login' });
+
+    // A demo login sends nothing.
+    assert.equal(await createOrUpdateOtp('9999900000', { role: 'seller' }), '1234');
+    assert.equal(sent.length, 1);
+
+    // Refused, or no answer: one try only, no second sender, and the person is told.
+    const failures = [
+        () => new Response(JSON.stringify({ success: false, message: 'limit' }), { status: 429 }),
+        () => new Response('bad gateway', { status: 502 }),
+        () => { throw new Error('timeout'); },
+    ];
+    for (const [i, f] of failures.entries()) {
+        answer = f;
+        await assert.rejects(createOrUpdateOtp(`987650002${i}`), (e) => e.statusCode === 503);
+        assert.equal(sent.length, i + 2);
     }
 });
 

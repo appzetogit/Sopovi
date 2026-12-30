@@ -598,6 +598,7 @@ router.get('/orders/awaiting-store', orderController.listOrdersAwaitingStoreCont
 router.get('/orders/:orderId', orderController.getOrderByIdAdminController);
 // Seller's tax invoice + shipping label: view, PDF, or generate it for the seller.
 router.get('/orders/:orderId/invoice', orderController.getInvoiceAdminController);
+router.get('/orders/:orderId/shipment/label/pdf', orderController.getParcelLabelPdfAdminController);
 router.get('/orders/:orderId/invoice/pdf', orderController.getInvoicePdfAdminController);
 router.post('/orders/:orderId/invoice', orderController.generateInvoiceAdminController);
 // All invoices of the orders placed on one day.

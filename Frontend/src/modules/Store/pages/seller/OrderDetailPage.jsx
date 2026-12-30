@@ -24,6 +24,7 @@ import {
 } from "lucide-react"
 import { sellerAPI } from "@store/api"
 import { toast } from "sonner"
+import { openPdf } from "@store/utils/openPdf"
 import useSellerBackNavigation from "@store/hooks/useSellerBackNavigation"
 import { getTimelineStatusLabel, getTimelineRoleLabel } from "@store/utils/orderStatus"
 import { getSellerCookingNote } from "@store/utils/orderCookingNote"
@@ -48,6 +49,7 @@ export default function OrderDetailPage({
   const [generatingShipment, setGeneratingShipment] = useState(false)
   const [trackingData, setTrackingData] = useState(null)
   const [loadingTracking, setLoadingTracking] = useState(false)
+  const [printing, setPrinting] = useState(null)
 
   useEffect(() => {
     const fetchOrder = async () => {
@@ -111,6 +113,18 @@ export default function OrderDetailPage({
       toast.error(err.response?.data?.message || "Failed to generate courier shipment")
     } finally {
       setGeneratingShipment(false)
+    }
+  }
+
+  const handlePrint = async (what) => {
+    const orderId = order.orderId || order._id || id
+    try {
+      setPrinting(what)
+      await openPdf(() => (what === "label" ? sellerAPI.getParcelLabelPdf(orderId) : sellerAPI.getLabelWithInvoicePdf(orderId)))
+    } catch (err) {
+      toast.error(err.message)
+    } finally {
+      setPrinting(null)
     }
   }
 
@@ -314,18 +328,25 @@ export default function OrderDetailPage({
                 </div>
               )}
 
-              <div className="flex items-center gap-2 pt-2">
-                {order.shipment.labelUrl && (
-                  <a
-                    href={order.shipment.labelUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-3 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white rounded-xl text-xs font-black shadow-md shadow-indigo-200 transition-all"
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                    Print Shipping Label
-                  </a>
-                )}
+              <div className="flex flex-wrap items-center gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => handlePrint("invoice")}
+                  disabled={Boolean(printing)}
+                  className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-3 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white rounded-xl text-xs font-black shadow-md shadow-indigo-200 transition-all whitespace-nowrap disabled:opacity-60"
+                >
+                  {printing === "invoice" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Printer className="w-3.5 h-3.5" />}
+                  Label + Invoice
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePrint("label")}
+                  disabled={Boolean(printing)}
+                  className="inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-white border border-gray-200 hover:bg-gray-50 active:scale-95 text-gray-700 rounded-xl text-xs font-black transition-all whitespace-nowrap disabled:opacity-60"
+                >
+                  {printing === "label" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Printer className="w-3.5 h-3.5" />}
+                  Label only
+                </button>
                 <button
                   type="button"
                   onClick={handleTrackShipment}
@@ -336,6 +357,16 @@ export default function OrderDetailPage({
                   Live Track
                 </button>
               </div>
+              {order.shipment.labelUrl && (
+                <a
+                  href={order.shipment.labelUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-gray-500 hover:text-indigo-600"
+                >
+                  Courier's own label <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
 
               {trackingData && (
                 <div className="mt-3 pt-3 border-t border-indigo-100/60 space-y-2">

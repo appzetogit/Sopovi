@@ -2,8 +2,12 @@ import { useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
 import { ExternalLink, Loader2, RefreshCw, Search, Truck, X } from "lucide-react"
 import { adminAPI } from "@store/api"
+import { openPdf } from "@store/utils/openPdf"
 import { formatCurrency, formatDateTime, errorMessage } from "../reports/reportShared"
 import ShipmentTabs from "./ShipmentTabs"
+
+const printLabel = (orderId) =>
+  openPdf(() => adminAPI.getParcelLabelPdf(orderId)).catch((e) => toast.error(e.message))
 
 const STATUSES = [
   ["", "All"],
@@ -163,8 +167,11 @@ export default function Shipments() {
                 <td className="px-3 py-2"><StatusPill status={r.shipmentStatus} /></td>
                 <td className="px-3 py-2">{fmtDate(r.shipment?.etd)}</td>
                 <td className="px-3 py-2">
-                  {r.shipment?.labelUrl && r.shipment?.awb ? (
-                    <a href={r.shipment.labelUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="text-blue-600 inline-flex items-center gap-1">Label <ExternalLink className="w-3 h-3" /></a>
+                  {r.shipment?.awb ? (
+                    <div className="flex flex-col items-start gap-0.5" onClick={(e) => e.stopPropagation()}>
+                      <button type="button" onClick={() => printLabel(r._id)} className="text-blue-600 whitespace-nowrap">Sopovi label</button>
+                      {r.shipment.labelUrl && <a href={r.shipment.labelUrl} target="_blank" rel="noreferrer" className="text-xs text-slate-500 inline-flex items-center gap-1 whitespace-nowrap">Courier label <ExternalLink className="w-3 h-3" /></a>}
+                    </div>
                   ) : "—"}
                 </td>
                 <td className="px-3 py-2 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
@@ -258,10 +265,11 @@ function ShipmentDrawer({ row, busy, onClose, onBook, onCancel, onChanged }) {
           <dt className="text-slate-500">Last tracked</dt><dd>{formatDateTime(s.lastTrackedAt)}</dd>
         </dl>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {row.canBook && <button type="button" disabled={busy} onClick={onBook} className="px-3 py-1.5 rounded-md bg-blue-600 text-white text-sm disabled:opacity-60">Book shipment</button>}
           {row.canCancel && <button type="button" disabled={busy} onClick={onCancel} className="px-3 py-1.5 rounded-md border border-red-300 text-red-600 text-sm disabled:opacity-60">Cancel shipment</button>}
-          {s.labelUrl && s.awb && <a href={s.labelUrl} target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-md border text-sm inline-flex items-center gap-1">Label <ExternalLink className="w-3 h-3" /></a>}
+          {s.awb && <button type="button" onClick={() => printLabel(row._id)} className="px-3 py-1.5 rounded-md border text-sm">Sopovi label</button>}
+          {s.labelUrl && s.awb && <a href={s.labelUrl} target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-md border text-sm inline-flex items-center gap-1">Courier label <ExternalLink className="w-3 h-3" /></a>}
         </div>
 
         {s.awb && (

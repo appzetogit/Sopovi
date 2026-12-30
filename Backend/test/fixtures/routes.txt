@@ -117,6 +117,7 @@ GET /api/v1/admin/orders
 GET /api/v1/admin/orders/:orderId
 GET /api/v1/admin/orders/:orderId/invoice
 GET /api/v1/admin/orders/:orderId/invoice/pdf
+GET /api/v1/admin/orders/:orderId/shipment/label/pdf
 GET /api/v1/admin/orders/awaiting-store
 GET /api/v1/admin/orders/invoices/day
 GET /api/v1/admin/orders/invoices/day/pdf
@@ -304,6 +305,7 @@ GET /api/v1/seller/orders
 GET /api/v1/seller/orders/:orderId
 GET /api/v1/seller/orders/:orderId/invoice
 GET /api/v1/seller/orders/:orderId/invoice/pdf
+GET /api/v1/seller/orders/:orderId/shipment/label/pdf
 GET /api/v1/seller/orders/:orderId/shipment/track
 GET /api/v1/seller/outlet-timings
 GET /api/v1/seller/products/low-stock

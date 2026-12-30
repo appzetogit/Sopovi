@@ -5,6 +5,7 @@
  */
 import PDFDocument from 'pdfkit';
 import bwipjs from 'bwip-js';
+import { drawParcelLabel, canPrint, LABEL_W, LABEL_H } from './parcelLabel.js';
 
 const money = (n) => `Rs.${(Number(n) || 0).toFixed(2)}`;
 const pct = (n) => `${Number(n) || 0}%`;
@@ -43,35 +44,42 @@ async function drawInvoice(doc, inv) {
     /* ------------------------------- label -------------------------------- */
     const lab = inv.label;
     const top = L;
-    const leftW = W * 0.5;
-    // Customer address
-    box(L, top, leftW, 110);
-    text('Customer Address', L + 6, top + 5, { bold: true, size: 9 });
-    text(lab.customer.name, L + 6, top + 18, { bold: true, size: 11, width: leftW - 12 });
-    text([...lab.customer.addressLines, `${lab.customer.city}, ${lab.customer.state}, ${lab.customer.pincode}`].filter(Boolean).join('\n'), L + 6, top + 34, { size: 9, width: leftW - 12 });
-    // Return address
-    box(L, top + 110, leftW, 86);
-    text('If undelivered, return to:', L + 6, top + 115, { bold: true });
-    text([lab.returnTo.name, lab.returnTo.address, lab.returnTo.pincode ? `Pin code ${lab.returnTo.pincode}` : ''].filter(Boolean).join('\n'), L + 6, top + 128, { size: 8.5, width: leftW - 12 });
+    let labelH = 196;
+    if (inv.parcel && canPrint(inv.parcel)) {
+        const w = 480;
+        labelH = Math.ceil(w * LABEL_H / LABEL_W) + 4;
+        await drawParcelLabel(doc, inv.parcel, L + (W - w) / 2, top, w);
+    } else {
+        const leftW = W * 0.5;
+        // Customer address
+        box(L, top, leftW, 110);
+        text('Customer Address', L + 6, top + 5, { bold: true, size: 9 });
+        text(lab.customer.name, L + 6, top + 18, { bold: true, size: 11, width: leftW - 12 });
+        text([...lab.customer.addressLines, `${lab.customer.city}, ${lab.customer.state}, ${lab.customer.pincode}`].filter(Boolean).join('\n'), L + 6, top + 34, { size: 9, width: leftW - 12 });
+        // Return address
+        box(L, top + 110, leftW, 86);
+        text('If undelivered, return to:', L + 6, top + 115, { bold: true });
+        text([lab.returnTo.name, lab.returnTo.address, lab.returnTo.pincode ? `Pin code ${lab.returnTo.pincode}` : ''].filter(Boolean).join('\n'), L + 6, top + 128, { size: 8.5, width: leftW - 12 });
 
-    // Right: payment headline, carrier, codes
-    const rx = L + leftW;
-    const rw = W - leftW;
-    doc.rect(rx, top, rw, 20).fill('#000');
-    text(lab.headline, rx + 6, top + 5, { bold: true, size: 10, color: '#fff', width: rw - 12 });
-    box(rx, top, rw, 196);
-    text(lab.carrier, rx + 8, top + 30, { bold: true, size: 15, width: rw - 110 });
-    if (lab.deliveryPartner?.name) text(`Rider: ${lab.deliveryPartner.name}`, rx + 8, top + 50, { size: 8.5, width: rw - 110 });
-    text('Destination Code', rx + 8, top + 66, { size: 8 });
-    text(lab.destinationCode || '-', rx + 8, top + 77, { bold: true, size: 10 });
-    text('Return Code', rx + 8, top + 94, { size: 8 });
-    text(lab.returnCode || '-', rx + 8, top + 105, { bold: true, size: 10 });
-    doc.image(qr, rx + rw - 98, top + 26, { width: 90, height: 90 });
-    text(lab.trackingNumber, rx + 6, top + 124, { bold: true, size: 13, width: rw - 12, align: 'center' });
-    doc.image(barcode, rx + 18, top + 142, { width: rw - 36, height: 46 });
+        // Right: payment headline, carrier, codes
+        const rx = L + leftW;
+        const rw = W - leftW;
+        doc.rect(rx, top, rw, 20).fill('#000');
+        text(lab.headline, rx + 6, top + 5, { bold: true, size: 10, color: '#fff', width: rw - 12 });
+        box(rx, top, rw, 196);
+        text(lab.carrier, rx + 8, top + 30, { bold: true, size: 15, width: rw - 110 });
+        if (lab.deliveryPartner?.name) text(`Rider: ${lab.deliveryPartner.name}`, rx + 8, top + 50, { size: 8.5, width: rw - 110 });
+        text('Destination Code', rx + 8, top + 66, { size: 8 });
+        text(lab.destinationCode || '-', rx + 8, top + 77, { bold: true, size: 10 });
+        text('Return Code', rx + 8, top + 94, { size: 8 });
+        text(lab.returnCode || '-', rx + 8, top + 105, { bold: true, size: 10 });
+        doc.image(qr, rx + rw - 98, top + 26, { width: 90, height: 90 });
+        text(lab.trackingNumber, rx + 6, top + 124, { bold: true, size: 13, width: rw - 12, align: 'center' });
+        doc.image(barcode, rx + 18, top + 142, { width: rw - 36, height: 46 });
+    }
 
     // Products
-    const py = top + 196;
+    const py = top + labelH;
     const rows = lab.products.slice(0, 6);
     const ph = 34 + rows.length * 13 + (lab.products.length > 6 ? 12 : 0);
     box(L, py, W, ph);

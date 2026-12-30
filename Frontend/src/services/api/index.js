@@ -956,6 +956,9 @@ export const adminAPI = {
     apiClient.get(`/admin/orders/${String(orderId)}/invoice`, { contextModule: "admin" }),
   getOrderInvoicePdf: (orderId) =>
     apiClient.get(`/admin/orders/${String(orderId)}/invoice/pdf`, { responseType: "blob", contextModule: "admin" }),
+  /** The Sopovi label of a booked courier parcel (PDF). */
+  getParcelLabelPdf: (orderId) =>
+    apiClient.get(`/admin/orders/${String(orderId)}/shipment/label/pdf`, { responseType: "blob", contextModule: "admin" }),
   /** A day's invoices ({ date: YYYY-MM-DD, fulfilmentMode? }): counts, make the missing ones, one PDF part. */
   getDayInvoiceSummary: (params) =>
     apiClient.get("/admin/orders/invoices/day", { params, contextModule: "admin" }),
@@ -1909,6 +1912,14 @@ export const sellerAPI = {
     apiClient.post(`/seller/orders/${String(orderId)}/shipment`, body, {
       contextModule: "seller",
     }),
+  /** The Sopovi label of a booked courier parcel, alone (PDF). */
+  getParcelLabelPdf: (orderId) =>
+    apiClient.get(`/seller/orders/${String(orderId)}/shipment/label/pdf`, { responseType: "blob", contextModule: "seller" }),
+  /** Label on top, tax invoice below (A4 PDF). Makes the invoice the first time. */
+  getLabelWithInvoicePdf: async (orderId) => {
+    await apiClient.post(`/seller/orders/${String(orderId)}/invoice`, {}, { contextModule: "seller" })
+    return apiClient.get(`/seller/orders/${String(orderId)}/invoice/pdf`, { responseType: "blob", contextModule: "seller" })
+  },
   /** Track courier shipment events */
   trackOrderShipment: (orderId) =>
     apiClient.get(`/seller/orders/${String(orderId)}/shipment/track`, {

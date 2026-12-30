@@ -306,6 +306,7 @@ router.get('/orders/:orderId', authMiddleware, requireSeller, orderController.ge
 router.patch('/orders/:orderId/status', authMiddleware, requireSeller, orderController.updateOrderStatusSellerController);
 router.post('/orders/:orderId/shipment', authMiddleware, requireSeller, orderController.createOrderShipmentSellerController);
 router.post('/orders/:orderId/shipment/label', authMiddleware, requireSeller, orderController.shipmentLabelSellerController);
+router.get('/orders/:orderId/shipment/label/pdf', authMiddleware, requireSeller, orderController.getParcelLabelPdfSellerController);
 router.get('/orders/:orderId/shipment/track', authMiddleware, requireSeller, orderController.trackOrderShipmentSellerController);
 router.post('/orders/:orderId/resend-notification', authMiddleware, requireSeller, orderController.resendDeliveryNotificationSellerController);
 // Tax invoice + shipping label, printed when handing the parcel over.

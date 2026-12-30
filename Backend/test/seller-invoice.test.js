@@ -302,3 +302,44 @@ test('admin takes a whole day of invoices in one PDF, making the missing ones', 
     }
     assert.equal((await call('GET', '/admin/orders/invoices/day?date=2026-11-21', as('seller'))).status, 403);
 });
+
+test('a booked courier parcel gets the Sopovi label, alone and on top of the invoice', async () => {
+    const shipment = { provider: 'shiprocket', awb: '26874512369012', courierName: 'Delhivery Surface', weightGrams: 500 };
+    const o = await order({ fulfilmentMode: 'standard', shipment });
+    const url = (id, who = 'seller') => `/${who}/orders/${id}/shipment/label/pdf`;
+    const pages = (pdf) => (pdf.match(/\/Type \/Page\b(?!s)/g) || []).length;
+
+    // No invoice is needed for the label.
+    const pdf = await callText('GET', url(o._id), as());
+    assert.equal(pdf.status, 200, pdf.text.slice(0, 200));
+    assert.ok(pdf.text.startsWith('%PDF-'));
+    assert.match(pdf.text, /MediaBox \[0 0 432 288\]/);
+    assert.equal(pages(pdf.text), 1);
+    assert.equal((await callText('GET', url(o._id, 'admin'), as('admin'))).status, 200);
+    assert.equal((await call('GET', url(o._id), as('other'))).status, 403);
+    assert.equal((await call('GET', url(o._id))).status, 401);
+
+    const { parcel } = (await call('POST', `/seller/orders/${o._id}/invoice`, as())).body.data.invoice;
+    assert.deepEqual([parcel.awb, parcel.deliveredBy, parcel.cod, parcel.amount, parcel.weightKg, parcel.quantity],
+        ['26874512369012', 'Shiprocket', true, 917.4, 0.5, 3]);
+    assert.equal(parcel.to.phone, '9000000099');
+    assert.equal(parcel.to.city, 'Diyun, Arunachal Pradesh - 792123');
+    assert.equal(parcel.from.city, 'Surat, Gujarat - 395006');
+    assert.equal(pages((await callText('GET', `/seller/orders/${o._id}/invoice/pdf`, as())).text), 1, 'label and invoice fit one A4');
+
+    // Paid online: the courier must not ask for money.
+    const paid = await order({ fulfilmentMode: 'standard', shipment, payment: { method: 'razorpay', status: 'paid' } });
+    const p = (await call('POST', `/seller/orders/${paid._id}/invoice`, as())).body.data.invoice.parcel;
+    assert.deepEqual([p.cod, p.amount], [false, 0]);
+
+    // Not booked, or booked and cancelled: no label.
+    for (const s of [null, { ...shipment, awb: null, cancelledAwb: '26874512369012', status: 'cancelled' }]) {
+        const none = await order({ fulfilmentMode: 'standard', shipment: s });
+        const res = await call('GET', url(none._id), as());
+        assert.equal(res.status, 400);
+        assert.equal(res.body.data.code, 'NOT_BOOKED');
+    }
+    // Letters the PDF font does not have must not print as rubbish.
+    const hindi = await order({ fulfilmentMode: 'standard', shipment, deliveryAddress: { name: 'Ravi', street: 'गांधी नगर', city: 'Indore', state: 'Madhya Pradesh', zipCode: '452001', phone: '9000000099' } });
+    assert.equal((await call('GET', url(hindi._id), as())).body.data.code, 'LABEL_TEXT_UNSUPPORTED');
+});

@@ -618,6 +618,19 @@ export async function getInvoicePdfSellerController(req, res, next) {
     }
 }
 
+/** The Sopovi label of a booked courier parcel, as a PDF. */
+const parcelLabelPdf = (sellerOf) => async (req, res, next) => {
+    try {
+        const { getParcelLabelPdf } = await import('../services/orderInvoice.service.js');
+        const { pdf, orderNumber } = await getParcelLabelPdf(req.params.orderId, sellerOf(req));
+        return sendPdf(req, res, pdf, `label-${orderNumber}.pdf`);
+    } catch (err) {
+        next(err);
+    }
+};
+export const getParcelLabelPdfSellerController = parcelLabelPdf((req) => String(req.user?.userId));
+export const getParcelLabelPdfAdminController = parcelLabelPdf(() => null);
+
 // ----- Admin: the same invoice on any order -----
 export async function getInvoiceAdminController(req, res, next) {
     try {

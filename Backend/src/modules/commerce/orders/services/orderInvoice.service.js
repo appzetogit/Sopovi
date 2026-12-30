@@ -5,6 +5,7 @@
  *   POST /seller/orders/:orderId/invoice        create, or update HSN codes / note
  *   GET  /seller/orders/:orderId/invoice        the invoice as JSON (for the app to draw)
  *   GET  /seller/orders/:orderId/invoice/pdf    printable A4: label on top, tax invoice below
+ *   GET  /seller/orders/:orderId/shipment/label/pdf   the Sopovi label alone, once a courier is booked
  *
  * Admin sees the same invoice on any order (same paths under /admin/orders),
  * and can generate it when the seller has not, with the seller's numbering.
@@ -27,6 +28,7 @@ import { Product } from '../../admin/models/product.model.js';
 import { ValidationError, ForbiddenError, NotFoundError } from '../../../../core/auth/errors.js';
 import { orderFulfilmentModeFilter } from '../../admin/validators/adminPanel.validator.js';
 import { buildOrderIdentityFilter, CANCELLED_ORDER_STATUSES } from './order.helpers.js';
+import { buildParcelLabel, renderParcelLabelPdf } from './parcelLabel.js';
 
 /** From acceptance onwards. Not before the seller accepts, never for a cancelled order. */
 export const INVOICE_STATUSES = ['confirmed', 'preparing', 'ready_for_pickup', 'reached_pickup', 'picked_up', 'reached_drop', 'delivered'];
@@ -243,6 +245,8 @@ export function buildInvoice(order, seller, record, { productHsn = {} } = {}) {
             },
             products: lines.map((l) => ({ sku: l.sku, name: l.name, size: l.size, color: l.color, quantity: l.quantity })),
         },
+        // Booked with a courier: the Sopovi parcel label is printed instead of `label`.
+        parcel: buildParcelLabel(order, seller),
         seller: {
             name: clean(seller?.sellerName),
             gstin: clean(seller?.gstNumber).toUpperCase(),
@@ -403,6 +407,14 @@ export async function getSellerInvoice(orderId, sellerId, { countDownload = fals
 /** Admin: the invoice of any order. 404 INVOICE_NOT_GENERATED until made. */
 export async function getAdminInvoice(orderId, { countDownload = false } = {}) {
     return invoiceFor(await loadSellerOrder(orderId, null), { countDownload });
+}
+
+/** The Sopovi label of a booked courier parcel, alone (6x4 inch). sellerId null = admin. */
+export async function getParcelLabelPdf(orderId, sellerId) {
+    const order = await loadSellerOrder(orderId, sellerId);
+    const label = buildParcelLabel(order, await loadSeller(order.sellerId));
+    if (!label) throw new ValidationError('Book the courier first; the label is made after that.', { code: 'NOT_BOOKED' });
+    return { pdf: await renderParcelLabelPdf(label), awb: label.awb, orderNumber: label.orderNumber };
 }
 
 /** Admin makes the invoice for the seller (seller's numbering). Never changes HSN codes or the note. */

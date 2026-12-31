@@ -13,6 +13,7 @@ import { initSocket } from './src/config/socket.js';
 import { initializeQueues, closeBullMQConnection } from './src/queues/index.js';
 import { expireExpiredOffers } from './src/modules/commerce/admin/services/admin.service.js';
 
+import { exitAfterCrash } from './src/utils/exitAfterCrash.js';
 import { logger } from './src/utils/logger.js';
 import { migrateAdminsToRoles } from './src/core/admin/staff.service.js';
 import { migrateAccountStatuses } from './src/core/kyc/accountStatus.service.js';
@@ -256,8 +257,7 @@ const startServer = async () => {
         process.on('unhandledRejection', (err) => {
             logger.error(`Unhandled Rejection: ${err?.message || err}`);
             if (config.nodeEnv === 'production') {
-                if (server) server.close(() => process.exit(1));
-                else process.exit(1);
+                exitAfterCrash(server);
             }
         });
 

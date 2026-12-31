@@ -122,7 +122,10 @@ export function deliveryMilestone(order, status, { riderName = '' } = {}) {
     return {
       customer: {
         title: `Order ${no} delivered ✅`,
-        body: "Hope you love it! Rate your order, and if something doesn't fit, returns are easy from Orders.",
+        // Only Shop orders can be returned.
+        body: isShop(order)
+          ? "Hope you love it! Rate your order, and if something doesn't fit, returns are easy from Orders."
+          : 'Hope you love it! Rate your order from Orders.',
       },
       store: { title: `Order ${no} delivered`, body: 'Delivered to the customer.' },
       rider: cash
@@ -163,6 +166,27 @@ export function cancelledByCustomer(order, refundDetail = '') {
   return {
     title: `Order ${orderNo(order)} cancelled`,
     body: `Your order has been cancelled.${refundDetail ? ` ${String(refundDetail).trim()}` : ''}`,
+  };
+}
+
+/** Store: the customer cancelled one of its orders. */
+export function cancelledByCustomerForStore(order, reason = '') {
+  const why = String(reason || '').trim();
+  return {
+    title: `Order ${orderNo(order)} cancelled by the customer`,
+    body: `Stop packing this order.${why ? ` Reason: ${why}` : ''}`,
+  };
+}
+
+/** A Quick order the store did not accept in time; `refundDetail` is a sentence or ''. */
+export function notAcceptedInTime(order, refundDetail = '') {
+  const no = orderNo(order);
+  return {
+    customer: {
+      title: `Order ${no} was not accepted`,
+      body: `The store didn't respond in time, so your order was cancelled.${refundDetail ? ` ${String(refundDetail).trim()}` : ''}`,
+    },
+    store: { title: `Order ${no} cancelled`, body: 'It was not accepted in time.' },
   };
 }
 

@@ -296,6 +296,9 @@ The single-store route `POST /orders` accepts `paymentMethod` and `OfferOnline` 
 | Pay again | `POST /orders/checkout/:checkoutId/retry-payment`, body `{}` |
 | Customer gives up | `POST /orders/checkout/:checkoutId/abandon` |
 
+> The `checkoutId` in these paths is the `CHK-…` number from the answer above. In an **order**, that number is
+> `orderGroupId`; the order's own `checkoutId` is a database id and gives 404 here.
+
 A retry keeps the price of the placed order, even if the admin has changed the offer since:
 
 ```json

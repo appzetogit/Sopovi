@@ -149,6 +149,35 @@ export async function notifyOwnerSafely(target, payload) {
   }
 }
 
+/**
+ * Stops the offer ringing at riders when an order is cancelled before anyone
+ * took it: the same two signals as when another rider takes it, with
+ * `reason: 'cancelled'`. Never throws.
+ */
+export function withdrawOffers(order, riderIds) {
+  const ids = [...new Set(
+    (riderIds || (order?.dispatch?.status === 'accepted' ? [] : order?.dispatch?.offeredTo || [])
+      .filter((o) => o?.action === 'offered')
+      .map((o) => o.partnerId))
+      .filter(Boolean)
+      .map(String),
+  )];
+  if (!ids.length) return;
+  const data = { orderId: String(order._id), orderMongoId: String(order._id), reason: 'cancelled' };
+  try {
+    const io = getIO();
+    for (const id of ids) io?.to(rooms.delivery(id)).emit('order_claimed', { ...data, claimedBy: '' });
+  } catch (err) {
+    logger.warn(`Offer withdrawal of ${order._id} failed: ${err?.message || err}`);
+  }
+  void notifyOwnersSafely(ids.map((ownerId) => ({ ownerType: 'DELIVERY_PARTNER', ownerId })), {
+    title: 'Order cancelled',
+    body: 'This order is no longer available.',
+    dataOnly: true,
+    data: { type: 'order_taken', ...data },
+  });
+}
+
 export const TERMINAL_ORDER_STATUSES = [
   'delivered',
   'cancelled_by_user',

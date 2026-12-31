@@ -258,6 +258,25 @@ async function eligibility(order, now = new Date()) {
     return { eligible: !reason, reason, windowDays, deliveredAt, windowEndsAt };
 }
 
+/** The note of a timeline step, in words a customer or store can read. */
+function publicNote(h) {
+    const note = String(h?.note || '');
+    if (note.startsWith('Replacement not possible')) return "We couldn't send a replacement, so we're refunding you instead.";
+    // Other admin notes are for the admins; a rejection's reason and the new order's number are not.
+    return h?.byRole !== 'ADMIN' || ['rejected', 'replaced'].includes(h?.status) ? note : '';
+}
+
+/** A return as the customer and the store see it: without provider errors and admin-only notes. */
+function returnForApps(r) {
+    const { error: _error, ...refund } = r.refund || {};
+    return {
+        ...r,
+        refund,
+        reverseShipment: r.reverseShipment?.error ? null : r.reverseShipment || null,
+        history: (r.history || []).map((h) => ({ at: h.at, status: h.status, byRole: h.byRole, note: publicNote(h) })),
+    };
+}
+
 // ---- customer --------------------------------------------------------------
 
 export async function getOrderReturnsUser(userId, orderId) {
@@ -280,7 +299,7 @@ export async function getOrderReturnsUser(userId, orderId) {
         reason: elig.reason || (hasOpen ? 'A return for this order is already in progress' : !anyLeft ? 'Every item has already been returned' : ''),
         paymentMethod: order.payment?.method || '',
         items: lines,
-        returns,
+        returns: returns.map(returnForApps),
     };
 }
 
@@ -385,7 +404,8 @@ export async function listReturnsAdmin(query = {}) {
 }
 
 export async function listReturnsSeller(sellerId, query = {}) {
-    return listReturns({ sellerId: oid(sellerId) }, query);
+    const result = await listReturns({ sellerId: oid(sellerId) }, query);
+    return { ...result, data: result.data.map(returnForApps) };
 }
 
 export async function getReturnAdmin(id) {

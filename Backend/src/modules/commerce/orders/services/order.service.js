@@ -5,6 +5,8 @@ import {
   statusForRider,
   deliveredBySupport,
   cancelledByCustomer,
+  cancelledByCustomerForStore,
+  notAcceptedInTime,
   orderNo,
 } from '../../shared/notificationCopy.js';
 import { assertCodAllowed, assertPincodeServed, serviceNotes } from '../../shared/pincodeRules.js';
@@ -91,6 +93,7 @@ import {
   canExposeOrderToSeller,
   isStatusAdvance,
   STATUS_PRIORITY,
+  withdrawOffers,
 } from './order.helpers.js';
 import { bookOrderShipment, bookingLockFree, isBookingInProgress, isHalfBooked, releaseHalfBooking } from './courierBooking.service.js';
 
@@ -521,6 +524,17 @@ async function expireUnacceptedOrders(filter = {}) {
     } catch (err) {
       logger.warn(`expireUnacceptedOrders socket emit failed: ${err?.message || err}`);
     }
+
+    // The socket only reaches an open app. Not awaited: order lists run this sweep.
+    const copy = notAcceptedInTime(updated, cancellationRefundDetail(updated));
+    const data = {
+      type: "order_status_update",
+      orderId: String(updated._id),
+      orderMongoId: String(updated._id),
+      orderStatus: updated.orderStatus,
+    };
+    void notifyOwnerSafely({ ownerType: "USER", ownerId: updated.userId }, { ...copy.customer, data });
+    void notifyOwnerSafely({ ownerType: "SELLER", ownerId: updated.sellerId }, { ...copy.store, data });
   }
 
   return docs.length;
@@ -1735,7 +1749,7 @@ export async function cancelOrder(orderId, userId, reason) {
     ...identity,
     userId: new mongoose.Types.ObjectId(userId),
   })
-    .select("orderStatus shipment")
+    .select("orderStatus shipment replacementOf")
     .lean();
   if (!current) throw new NotFoundError("Order not found");
   if (String(current.orderStatus).startsWith("cancelled")) {
@@ -1743,6 +1757,10 @@ export async function cancelOrder(orderId, userId, reason) {
   }
   if (current.orderStatus === "delivered") {
     throw new ValidationError("This order has been delivered. You can return it instead.");
+  }
+  // It costs nothing, so cancelling would leave the customer with neither goods nor money.
+  if (current.replacementOf?.orderId) {
+    throw new ValidationError("This is a free replacement, so it can't be cancelled here. Please contact support.");
   }
   if (current.shipment?.awb) {
     throw new ValidationError("This order is already with the courier. Once it arrives you can return it.");
@@ -1779,6 +1797,8 @@ export async function cancelOrder(orderId, userId, reason) {
     note: reasonText,
   });
 
+  withdrawOffers(order);
+
   // A rider already on the way is released and told.
   const riderId = order.dispatch?.deliveryPartnerId ? String(order.dispatch.deliveryPartnerId) : "";
   if (riderId && ["assigned", "accepted"].includes(order.dispatch?.status)) {
@@ -1796,6 +1816,19 @@ export async function cancelOrder(orderId, userId, reason) {
     } catch (err) {
       logger.warn(`cancelOrder rider notify failed: ${err?.message || err}`);
     }
+    // The socket only reaches an open app.
+    void notifyOwnerSafely(
+      { ownerType: "DELIVERY_PARTNER", ownerId: riderId },
+      {
+        ...statusForRider(order, "cancelled_by_user"),
+        data: {
+          type: "order_status_update",
+          orderId: String(order._id),
+          orderMongoId: String(order._id),
+          orderStatus: "cancelled_by_user",
+        },
+      },
+    );
   }
   await cancelHyperlocalOrderIfAny(order, reasonText, 'Customer');
 
@@ -1849,21 +1882,19 @@ export async function cancelOrder(orderId, userId, reason) {
     (finalPaymentStatus === "paid" || finalPaymentStatus === "refunded");
   const refundDetail = isOnlinePaid ? ` Your refund of ₹${order.pricing.total} is being processed and will be credited to your original payment method within 5-7 working days.` : "";
   
-  await notifyOwnersSafely(
-    [
-      { ownerType: "USER", ownerId: userId },
-      { ownerType: "SELLER", ownerId: order.sellerId },
-    ],
-    {
-      ...cancelledByCustomer(order, refundDetail),
-      image: config.brand.notificationImage,
-      data: {
-        type: "order_cancelled",
-        orderId: String(order._id.toString()),
-        orderMongoId: String(order._id),
-      },
+  const storeCopy = cancelledByCustomerForStore(order, reasonText);
+  const cancelPush = {
+    image: config.brand.notificationImage,
+    data: {
+      type: "order_cancelled",
+      orderId: String(order._id.toString()),
+      orderMongoId: String(order._id),
     },
-  );
+  };
+  await Promise.all([
+    notifyOwnerSafely({ ownerType: "USER", ownerId: userId }, { ...cancelledByCustomer(order, refundDetail), ...cancelPush }),
+    notifyOwnerSafely({ ownerType: "SELLER", ownerId: order.sellerId }, { ...storeCopy, ...cancelPush }),
+  ]);
 
   // Real-time: status update via socket
   try {
@@ -1876,7 +1907,7 @@ export async function cancelOrder(orderId, userId, reason) {
         message: `Order #${order.order_id || order._id} has been cancelled successfully.${refundDetail}`
       };
       io.to(rooms.user(userId)).emit("order_status_update", payload);
-      io.to(rooms.seller(order.sellerId)).emit("order_status_update", payload);
+      io.to(rooms.seller(order.sellerId)).emit("order_status_update", { ...payload, message: `${storeCopy.title}. ${storeCopy.body}` });
     }
   } catch (err) {
     logger.warn(`cancelOrder socket emit failed: ${err?.message || err}`);
@@ -2203,6 +2234,17 @@ function assertSellerTransitionAllowed(order, targetStatus) {
   if (targetStatus.includes("cancel") && order.shipment?.awb) {
     throw new ValidationError("A courier is already booked for this order. Cancel the shipment first.");
   }
+  // The customer has already sent the first item back; a free order has nothing to refund.
+  if (targetStatus.includes("cancel") && order.replacementOf?.orderId) {
+    throw new ValidationError("This is a free replacement and can't be cancelled by the store. Please contact support.");
+  }
+  if (
+    targetStatus.includes("cancel") &&
+    order.fulfilmentMode !== "standard" &&
+    (order.deliveryState?.pickedUpAt || ["picked_up", "reached_drop"].includes(from))
+  ) {
+    throw new ValidationError("The rider has already picked up this order, so it can't be cancelled. Please contact support.");
+  }
   if (order.fulfilmentMode === "standard") {
     if (!(SHOP_SELLER_TRANSITIONS[from] || []).includes(targetStatus)) {
       throw new ValidationError(`A Shop order can't be moved from '${from}' to '${targetStatus}' by the store.`);
@@ -2304,7 +2346,10 @@ export async function updateOrderStatusSeller(
   }
 
   await order.save();
-  if (isCancel) releaseCourierLeftover(order);
+  if (isCancel) {
+    releaseCourierLeftover(order);
+    withdrawOffers(order);
+  }
 
   if (String(orderStatus) === "delivered") {
     try {
@@ -3063,6 +3108,7 @@ export async function updateOrderStatusAdmin(orderId, orderStatus, note = "", ad
     await order.save();
     if (String(orderStatus).includes("cancel")) {
         releaseCourierLeftover(order);
+        withdrawOffers(order);
         await cancelHyperlocalOrderIfAny(order, note || "Cancelled by support", "Seller");
     }
 

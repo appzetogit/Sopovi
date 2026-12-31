@@ -86,6 +86,11 @@ test('Shop and Quick are worded differently where it matters', () => {
   assert.match(statusForCustomer(order(), 'ready_for_pickup').body, /rider/);
 });
 
+test('only a Shop delivery talks about returns', () => {
+  assert.match(deliveryMilestone(order({ fulfilmentMode: 'standard' }), 'delivered').customer.body, /return/);
+  assert.doesNotMatch(deliveryMilestone(order(), 'delivered').customer.body, /return/i);
+});
+
 test('no push title or body in the server code mentions food or has garbled emoji', () => {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src');
   const offenders = [];

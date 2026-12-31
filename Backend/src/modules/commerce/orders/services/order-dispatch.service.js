@@ -17,6 +17,8 @@ import {
   notifyOwnerSafely,
   notifyOwnersActionableAlert,
   notifyOwnersSafely,
+  TERMINAL_ORDER_STATUSES,
+  withdrawOffers,
 } from './order.helpers.js';
 import { fetchDrivingRoute } from '../utils/googleMaps.js';
 import { parseGeoPoint } from '../../shared/geo.utils.js';
@@ -784,6 +786,7 @@ export async function tryAutoAssign(orderId, options = {}) {
     const reoffer = await Order.updateOne(
       {
         _id: order._id,
+        orderStatus: { $nin: TERMINAL_ORDER_STATUSES },
         'dispatch.status': { $ne: 'accepted' },
         'dispatch.acceptedAt': { $exists: false },
       },
@@ -794,6 +797,11 @@ export async function tryAutoAssign(orderId, options = {}) {
     );
 
     if (reoffer.modifiedCount === 0) {
+      // Cancelled while the offers were going out: they must not keep ringing.
+      if (await Order.exists({ _id: order._id, orderStatus: { $in: TERMINAL_ORDER_STATUSES } })) {
+        withdrawOffers(order, eligible.map((p) => p.partnerId));
+        return order;
+      }
       logger.info(
         `tryAutoAssign: order ${order._id} was accepted during broadcast â€” leaving assignment intact.`,
       );

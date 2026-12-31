@@ -738,7 +738,7 @@ export async function rejectOrderDelivery(orderId, deliveryPartnerId) {
   if (Boolean(order.deliveryState?.pickedUpAt) ||
       ['picked_up', 'reached_drop', 'delivered'].includes(String(order.orderStatus || ''))) {
     throw new ValidationError(
-      'This order has already been picked up and cannot be rejected. Use emergency reassignment instead.'
+      'This order has already been picked up and cannot be rejected. Please call support.'
     );
   }
   if (TERMINAL_ORDER_STATUSES.includes(String(order.orderStatus || ''))) {

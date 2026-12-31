@@ -7,6 +7,9 @@ import {
   cancelledByCustomer,
   orderNo,
 } from '../../shared/notificationCopy.js';
+import { assertCodAllowed, assertPincodeServed, serviceNotes } from '../../shared/pincodeRules.js';
+import { readDeliveryPreference } from './deliveryPreference.js';
+import { pickupOtpAppliesTo, pickupOtpForStore } from './pickupOtp.service.js';
 import mongoose from 'mongoose';
 import { Order, DispatchSettings } from '../models/order.model.js';
 // import { paymentSnapshotFromOrder } from './orderPaymentLedger.service.js';
@@ -44,7 +47,7 @@ import {
     fetchRazorpayPayment
 } from '../helpers/razorpay.helper.js';
 import { assertOnlineOfferUnchanged } from './onlineOffer.js';
-import { cashOnDeliveryEnabled, onlinePaymentsEnabled } from '../../../../core/payments/paymentSwitches.js';
+import { onlinePaymentsEnabled } from '../../../../core/payments/paymentSwitches.js';
 import { getIO, rooms } from '../../../../config/socket.js';
 import { addOrderJob } from '../../../../queues/producers/order.producer.js';
 import { fetchPolyline } from '../utils/googleMaps.js';
@@ -569,9 +572,15 @@ export async function calculateOrder(userId, dto) {
   const result = await calculateOrderPricing(userId, dto, {
     at: Number.isNaN(at.getTime()) ? new Date() : at,
   });
-  if (dto.fulfilmentMode !== "standard") return result;
   // Told now, refused only when the order is placed.
-  return { ...result, addressIssue: await courierAddressIssue(dto.deliveryAddress, { userId }) };
+  const notes = await serviceNotes({
+    userId,
+    pincode: dto.deliveryAddress?.zipCode,
+    fulfilmentMode: dto.fulfilmentMode || "quick",
+    sellerIds: [dto.sellerId],
+  });
+  if (dto.fulfilmentMode !== "standard") return { ...result, ...notes };
+  return { ...result, ...notes, addressIssue: await courierAddressIssue(dto.deliveryAddress, { userId }) };
 }
 
 // Helper to safely convert string to ObjectId or throw ValidationError (400)
@@ -641,6 +650,15 @@ export async function createOrder(userId, dto, options = {}) {
       ? await assertCourierAddress(deliveryAddress, { phone: dto.customerPhone, userId })
       : "";
     // A split checkout has asked for all its stores already.
+    if (!checkout) {
+      await assertPincodeServed({
+        pincode: deliveryAddress.zipCode,
+        fulfilmentMode: dto.fulfilmentMode || "quick",
+        sellerIds: [sellerId],
+      });
+      await assertCodAllowed({ paymentMethod: dto.paymentMethod, userId, pincode: deliveryAddress.zipCode });
+    }
+    const deliveryPreference = isShopOrder ? readDeliveryPreference(dto.deliveryPreference) : undefined;
     if (isShopOrder && !checkout) {
       await assertCourierDelivers({
         sellerIds: [sellerId],
@@ -661,10 +679,7 @@ export async function createOrder(userId, dto, options = {}) {
     // so it can be turned off again without a deploy — everything downstream already
     // supports it (payment.status 'cod_pending' is the schema default, the seller
     // order-list filter and canExposeOrderToSeller both include 'cash', and rider
-    // cash collection, deposits and cashInHand are all live).
-    if (paymentMethod === "cash" && !(await cashOnDeliveryEnabled())) {
-      throw new ValidationError("Cash on Delivery is no longer available. Please pay online.");
-    }
+    // cash collection, deposits and cashInHand are all live). assertCodAllowed asks it.
     if (paymentMethod === "razorpay" && !(await onlinePaymentsEnabled())) {
       throw new ValidationError("Online payment is not available right now. Please choose Cash on Delivery.");
     }
@@ -860,6 +875,7 @@ export async function createOrder(userId, dto, options = {}) {
       ],
       note: String(dto.note || ""),
       deliveryInstructions: String(dto.deliveryInstructions || ""),
+      deliveryPreference,
       deliveryFleet: String(dto.deliveryFleet || "standard"),
       scheduledAt: dto.scheduledAt ? new Date(dto.scheduledAt) : null,
       riderEarning: Number(riderEarning) || 0,
@@ -1404,6 +1420,7 @@ export async function getOrderById(
 
   if (admin) {
     const out = normalizeOrderForClient(order);
+    out.pickupOtp = await pickupOtpForStore(order);
     out.deliveryState = { ...out.deliveryState, ...deliveryPhotoFields(order) };
     out.transaction = await buildAdminTransactionView(order._id);
     return out;
@@ -1422,12 +1439,13 @@ export async function getOrderById(
 
   if (sellerId) {
     const out = sanitizeOrderForExternal(order);
+    out.pickupOtp = await pickupOtpForStore(order);
     out.finance = await buildSellerFinanceView(order);
     return out;
   }
 
   if (deliveryPartnerId) {
-    return sanitizeOrderForDeliveryPartner(order);
+    return { ...sanitizeOrderForDeliveryPartner(order), pickupOtpRequired: await pickupOtpAppliesTo(order) };
   }
 
   if (userId) {
@@ -2555,11 +2573,13 @@ export async function confirmPickupDelivery(
   orderId,
   deliveryPartnerId,
   billImageUrl,
+  otp,
 ) {
   return deliveryService.confirmPickupDelivery(
     orderId,
     deliveryPartnerId,
     billImageUrl,
+    otp,
   );
 }
 

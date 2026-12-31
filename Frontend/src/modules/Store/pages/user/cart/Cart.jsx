@@ -52,7 +52,9 @@ import RecommendationRail from "@store/components/user/RecommendationRail"
 import CartSubtotalCard from "@store/components/user/desktop/CartSubtotalCard"
 import SavedForLater, { saveCartLineForLater } from "@store/components/user/cart/SavedForLater"
 import useIsDesktop from "@store/components/user/desktop/useIsDesktop"
-import { formatDeliveryWindow, useQuickEta, useShopDeliveryEstimate } from "@store/components/user/desktop/useDeliveryEstimates"
+import { formatDeliveryWindow, locationPincode, useQuickEta, useShopDeliveryEstimate } from "@store/components/user/desktop/useDeliveryEstimates"
+import { useServiceOptionsFor } from "@store/components/user/service/useServiceOptions"
+import DeliveryPreferenceCard from "@store/components/user/service/DeliveryPreferenceCard"
 import zoopSound from "@store/assets/audio/order-placed.mp3"
 const debugLog = (...args) => { }
 const debugWarn = (...args) => { }
@@ -388,6 +390,8 @@ export default function Cart() {
   const [isScheduled, setIsScheduled] = useState(false)
   const [scheduledDate, setScheduledDate] = useState("")
   const [scheduledTime, setScheduledTime] = useState("")
+  // When the customer would like a Shop parcel; the store sees it on the order.
+  const [deliveryPreference, setDeliveryPreference] = useState({ date: "", slot: "" })
   const [orderProgress, setOrderProgress] = useState(0)
   const [showOrderSuccess, setShowOrderSuccess] = useState(false)
   const [placedOrderId, setPlacedOrderId] = useState(null)
@@ -526,13 +530,6 @@ export default function Cart() {
       }),
     [deliveryInstructionMode, selectedDeliveryInstruction, customDeliveryInstruction],
   )
-
-  // Cash on Delivery has been removed; coerce any stale selection to online payment.
-  useEffect(() => {
-    if (selectedPaymentMethod === "cash") {
-      setSelectedPaymentMethod("razorpay")
-    }
-  }, [selectedPaymentMethod])
 
   useEffect(() => {
     const timer = setInterval(() => setAvailabilityTick(Date.now()), 60000)
@@ -706,6 +703,26 @@ export default function Cart() {
   )
 
   const hasSavedAddress = Boolean(defaultAddress && formatFullAddress(defaultAddress))
+
+  // What can be ordered at the delivery address, and whether cash is allowed there for this customer.
+  const services = useServiceOptionsFor({
+    pincode: hasSavedAddress ? locationPincode(pricingAddress) : "",
+    lat: hasSavedAddress ? pricingAddress?.location?.coordinates?.[1] ?? pricingAddress?.latitude : null,
+    lng: hasSavedAddress ? pricingAddress?.location?.coordinates?.[0] ?? pricingAddress?.longitude : null,
+  })
+  const codAllowed = services?.cod?.available === true
+  const service = inQuick ? services?.quick : services?.shop
+  const serviceProblem = service && !service.available && !service.needsLocation ? service.reason : checkoutQuote?.serviceIssue?.message || pricing?.serviceIssue?.message || ""
+  const preferenceToSend = !inQuick && (deliveryPreference.date || deliveryPreference.slot) ? deliveryPreference : undefined
+  useEffect(() => {
+    if (selectedPaymentMethod === "cash" && services && !codAllowed) setSelectedPaymentMethod("razorpay")
+  }, [selectedPaymentMethod, services, codAllowed])
+  const preferenceRange = services?.shop?.preference
+  useEffect(() => {
+    // Another address can have other dates.
+    setDeliveryPreference((p) => (p.date && preferenceRange && (p.date < preferenceRange.from || p.date > preferenceRange.to) ? { ...p, date: "" } : p))
+  }, [preferenceRange])
+
   const recipientName = String(recipientDetails.name || "").trim() || userProfile?.name || "Your Name"
   const recipientPhone = sanitizeRecipientPhone(recipientDetails.phone || "") || userProfile?.phone || ""
   const selectedAddressCoordinates = defaultAddress?.location?.coordinates
@@ -1187,7 +1204,7 @@ export default function Cart() {
         const response = await orderAPI.calculateOrder(calculatePayload)
 
         if (response?.data?.success && response?.data?.data?.pricing) {
-          setPricing(response.data.data.pricing)
+          setPricing({ ...response.data.data.pricing, serviceIssue: response.data.data.serviceIssue })
 
           const resolvedItems = Array.isArray(response.data.data.items)
             ? response.data.data.items
@@ -1535,7 +1552,7 @@ export default function Cart() {
   const otherSavings = Math.max(0, savings - itemDiscountAmount)
   const compareItemTotal = getCartCompareItemTotal(cart)
   const selectedPaymentLabel =
-    selectedPaymentMethod === "wallet" ? "Wallet" : "Online Payment"
+    selectedPaymentMethod === "wallet" ? "Wallet" : selectedPaymentMethod === "cash" ? "Cash on Delivery" : "Online Payment"
 
   const headerAddressLabel = defaultAddress ? getDisplayAddressLabel(defaultAddress.label) : "Select address"
   const headerAddressText = defaultAddress
@@ -2055,6 +2072,7 @@ export default function Cart() {
           // What the bill showed: the server refuses to charge more than this.
           OfferOnline: selectedPaymentMethod === "razorpay" ? Number(checkoutQuote?.OfferOnline) || 0 : 0,
           note: String(note || "").trim(),
+          deliveryPreference: preferenceToSend,
           scheduledAt: isScheduled ? new Date(`${scheduledDate}T${scheduledTime}:00`).toISOString() : undefined,
         };
 
@@ -2351,6 +2369,7 @@ export default function Cart() {
         OfferOnline: Number(serverPricing.OfferOnline) || 0,
         // `useZone()` can return `null`. Zod expects string/undefined, not null.
         zoneId: zoneId || undefined,
+        deliveryPreference: preferenceToSend,
         scheduledAt: isScheduled ? new Date(`${scheduledDate}T${scheduledTime}:00`).toISOString() : undefined,
       };
       // Log final order details (including paymentMethod for COD debugging)
@@ -2388,8 +2407,9 @@ export default function Cart() {
       }
 
       // Wallet flow: order placed with wallet payment (already processed in backend)
-      if (selectedPaymentMethod === "wallet") {
-        toast.success("Order placed with Wallet payment")
+      // Cash is collected at the door, so that order is complete too.
+      if (selectedPaymentMethod === "wallet" || selectedPaymentMethod === "cash") {
+        toast.success(selectedPaymentMethod === "cash" ? "Order placed. Pay when it arrives." : "Order placed with Wallet payment")
         setPlacedOrderId(order?._id || order?.orderId || order?.id || null)
         setShowOrderSuccess(true)
         window.dispatchEvent(new CustomEvent('order-placed', { detail: { order } }))
@@ -2896,6 +2916,16 @@ export default function Cart() {
 
               {/* Saved for later (server-side, this storefront) */}
               <SavedForLater variant={isDesktop ? "desktop" : "mobile"} className="order-1" />
+
+              {serviceProblem ? (
+                <p role="alert" className="order-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-medium text-amber-900">
+                  {serviceProblem}
+                </p>
+              ) : null}
+
+              {!inQuick && services?.shop?.available ? (
+                <DeliveryPreferenceCard className="order-3" range={services.shop.preference} value={deliveryPreference} onChange={setDeliveryPreference} />
+              ) : null}
 
               {/* Delivery modes & instructions */}
               <div className="order-3 bg-white dark:bg-[#1a1a1a] rounded-2xl shadow-sm border border-slate-100 dark:border-gray-800 overflow-hidden">
@@ -4035,6 +4065,15 @@ export default function Cart() {
                           // The wallet does not get the online payment offer.
                           disabled: walletBalance < total + onlineOfferDiscount,
                           disabledText: 'Low Balance'
+                        },
+                        {
+                          id: 'cash',
+                          name: 'Cash on Delivery',
+                          description: 'Pay when your order arrives',
+                          icon: <Banknote className="w-5 h-5" />,
+                          color: 'bg-amber-50 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400',
+                          disabled: !codAllowed,
+                          disabledText: String(services?.cod?.message || 'Add a delivery address first').replace(' Please pay online.', ''),
                         },
                       ].map((option) => (
                         <button

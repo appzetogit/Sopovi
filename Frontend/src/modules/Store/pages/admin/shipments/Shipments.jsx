@@ -3,7 +3,9 @@ import { toast } from "sonner"
 import { ExternalLink, Loader2, RefreshCw, Search, Truck, X } from "lucide-react"
 import { adminAPI } from "@store/api"
 import { openPdf } from "@store/utils/openPdf"
+import BulkOrderBar, { OrderCheckbox, useOrderSelection } from "@store/components/orders/BulkOrderBar"
 import { formatCurrency, formatDateTime, errorMessage } from "../reports/reportShared"
+import { canCurrentAdminAction } from "@store/utils/adminRbac"
 import ShipmentTabs from "./ShipmentTabs"
 
 const printLabel = (orderId) =>
@@ -63,6 +65,8 @@ export default function Shipments() {
   const [selected, setSelected] = useState(null)
   const [bookingTarget, setBookingTarget] = useState(null)
   const [busy, setBusy] = useState("")
+  const selection = useOrderSelection()
+  const pageIds = rows.map((r) => r._id)
 
   const load = useCallback(() => {
     setLoading(true)
@@ -143,16 +147,18 @@ export default function Shipments() {
         <table className="min-w-full text-sm">
           <thead className="bg-slate-50 text-slate-600 text-xs uppercase">
             <tr>
+              <th className="px-3 py-2"><OrderCheckbox checked={selection.hasAll(pageIds)} onChange={() => selection.togglePage(pageIds)} label="Choose all orders on this page" /></th>
               {["Order", "Seller", "Customer", "Courier", "AWB", "Status", "ETD", "Label", ""].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {loading ? (
-              <tr><td colSpan={9} className="px-3 py-8 text-center text-slate-500"><Loader2 className="w-5 h-5 animate-spin inline" /></td></tr>
+              <tr><td colSpan={10} className="px-3 py-8 text-center text-slate-500"><Loader2 className="w-5 h-5 animate-spin inline" /></td></tr>
             ) : rows.length === 0 ? (
-              <tr><td colSpan={9} className="px-3 py-8 text-center text-slate-500">No shipments match these filters</td></tr>
+              <tr><td colSpan={10} className="px-3 py-8 text-center text-slate-500">No shipments match these filters</td></tr>
             ) : rows.map((r) => (
               <tr key={r._id} className="hover:bg-slate-50 cursor-pointer" onClick={() => setSelected(r)}>
+                <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}><OrderCheckbox checked={selection.has(r._id)} onChange={() => selection.toggle(r._id)} label={`Choose order ${r.orderId}`} /></td>
                 <td className="px-3 py-2">
                   <div className="font-medium text-slate-900">#{r.orderId}</div>
                   <div className="text-xs text-slate-500">{fmtDate(r.createdAt)} · <span className="capitalize">{label(r.orderStatus)}</span></div>
@@ -193,6 +199,8 @@ export default function Shipments() {
         <span>Page {page} of {meta.totalPages || 1}</span>
         <button type="button" disabled={page >= (meta.totalPages || 1)} onClick={() => setPage((p) => p + 1)} className="px-3 py-1 border rounded-md disabled:opacity-50">Next</button>
       </div>
+
+      <BulkOrderBar api={adminAPI} selection={selection} canExport={canCurrentAdminAction("export")} />
 
       {selected && (
         <ShipmentDrawer

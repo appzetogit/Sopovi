@@ -57,6 +57,8 @@ const zoneSchema = new mongoose.Schema(
             max: 120,
             default: 10
         },
+        /** Pincodes this zone was drawn for: labels it, and answers for a customer who gave only a pincode. */
+        pincodes: { type: [String], default: [], index: true },
         isActive: {
             type: Boolean,
             default: true,

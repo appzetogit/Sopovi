@@ -80,6 +80,8 @@ export function orderForCustomer(order) {
 export function sanitizeOrderForExternal(orderDoc) {
   const o = orderDoc?.toObject ? orderDoc.toObject() : { ...(orderDoc || {}) };
   delete o.deliveryOtp;
+  delete o.pickupOtp;
+  delete o.pickupOtpWrong;
   o.shipment = withoutBookingState(o.shipment);
   if (o.deliveryState) o.deliveryState = withoutDeliveryPhotos(o.deliveryState);
   const dv = o.deliveryVerification;

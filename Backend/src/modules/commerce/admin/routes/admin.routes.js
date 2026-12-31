@@ -3,6 +3,7 @@ import express from 'express';
 import * as paymentController from '../../../../core/payments/payment.controller.js';
 import * as attributeController from '../controllers/attribute.controller.js';
 import { AuthError } from '../../../../core/auth/errors.js';
+import * as pincodeController from '../controllers/pincode.controller.js';
 import * as adminController from '../controllers/admin.controller.js';
 import * as staffController from '../controllers/staff.controller.js';
 import * as securityController from '../../../../core/admin/adminSecurity.controller.js';
@@ -209,6 +210,8 @@ router.get(
 );
 router.get('/customers/:id', adminController.getCustomerById);
 router.patch('/customers/:id/status', adminController.updateCustomerStatus);
+// Whether this customer may pay on delivery.
+router.patch('/customers/:id/cod', pincodeController.setCustomerCodController);
 
 // ----- Safety / Emergency Reports -----
 router.get('/safety-emergency-reports', adminController.getSafetyEmergencyReports);
@@ -561,6 +564,17 @@ router.get(
 );
 router.post('/zones', adminController.createZone);
 
+// ----- Pincodes: services, stores and Cash on Delivery per pincode -----
+router.get('/pincodes', pincodeController.listPincodesController);
+router.post('/pincodes', pincodeController.savePincodesController);
+router.patch('/pincodes/settings', pincodeController.savePincodeSettingsController);
+router.patch('/pincodes/:pincode', pincodeController.updatePincodeController);
+router.delete('/pincodes/:pincode', pincodeController.deletePincodeController);
+
+// Whether riders must enter the store's code at pickup (Quick).
+router.get('/seller-settings/pickup-otp', pincodeController.getPickupOtpSettingController);
+router.patch('/seller-settings/pickup-otp', pincodeController.savePickupOtpSettingController);
+
 // Quick phone home layout (QUICK_MOBILE_SPEC.md §3): ?zoneId= targets a zone,
 // none targets the global layout every zone falls back to.
 router.get('/quick-home-layout', getAdminQuickHomeController);
@@ -605,6 +619,9 @@ router.post('/orders/:orderId/invoice', orderController.generateInvoiceAdminCont
 router.get('/orders/invoices/day', orderController.getDayInvoiceSummaryAdminController);
 router.get('/orders/invoices/day/pdf', orderController.getDayInvoicesPdfAdminController);
 router.post('/orders/invoices/day/generate', orderController.generateDayInvoicesAdminController);
+// Many orders at once: labels in one PDF, orders in one Excel file.
+router.post('/orders/labels/pdf', orderController.bulkLabelsPdfAdminController);
+router.post('/orders/export', orderController.exportOrdersAdminController);
 router.patch('/orders/:orderId/accept', orderController.acceptOrderAdminController);
 router.patch('/orders/:orderId/reject', orderController.rejectOrderAdminController);
 router.patch(

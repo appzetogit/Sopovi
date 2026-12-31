@@ -67,11 +67,26 @@ export async function renderParcelLabelPdf(label) {
     if (!canPrint(label)) {
         throw new ValidationError('This address has letters the Sopovi label cannot print. Please use the courier label.', { code: 'LABEL_TEXT_UNSUPPORTED' });
     }
-    const doc = new PDFDocument({ size: [LABEL_W, LABEL_H], margin: 0, info: { Title: `Label ${label.orderNumber}`, Author: 'Sopovi' } });
+    return renderParcelLabelsPdf([label]);
+}
+
+/** On A4: three labels a page, a little smaller, with a gap to cut along. */
+const A4 = { size: [595.28, 841.89], perPage: 3, width: 405, x: 95, top: 10, step: 276 };
+
+/** Printable labels in one PDF: a 6x4 inch page each ('roll'), or three on an A4 page ('a4'). */
+export async function renderParcelLabelsPdf(labels, { layout = 'roll' } = {}) {
+    const a4 = layout === 'a4';
+    const title = labels.length === 1 ? `Label ${labels[0].orderNumber}` : `${labels.length} labels`;
+    const doc = new PDFDocument({ size: a4 ? A4.size : [LABEL_W, LABEL_H], margin: 0, info: { Title: title, Author: 'Sopovi' } });
     const chunks = [];
     doc.on('data', (c) => chunks.push(c));
     const done = new Promise((resolve) => doc.on('end', () => resolve(Buffer.concat(chunks))));
-    await drawParcelLabel(doc, label, 0, 0, LABEL_W);
+    for (const [i, label] of labels.entries()) {
+        const slot = a4 ? i % A4.perPage : 0;
+        if (i && !slot) doc.addPage();
+        if (a4) await drawParcelLabel(doc, label, A4.x, A4.top + slot * A4.step, A4.width);
+        else await drawParcelLabel(doc, label, 0, 0, LABEL_W);
+    }
     doc.end();
     return done;
 }

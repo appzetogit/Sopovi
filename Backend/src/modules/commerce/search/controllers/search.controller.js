@@ -7,7 +7,7 @@ import { smartSearchProducts } from '../services/smartSearch.service.js';
  */
 export const searchController = async (req, res, next) => {
     try {
-        const { q, lat, lng, radiusKm, categoryId, minRating, maxDeliveryTime, isVeg, page, limit, zoneId, strictZone, fulfilmentMode } = req.query;
+        const { q, lat, lng, radiusKm, categoryId, minRating, maxDeliveryTime, isVeg, page, limit, zoneId, strictZone, fulfilmentMode, pincode } = req.query;
 
         const results = await searchUnified({
             q,
@@ -22,7 +22,8 @@ export const searchController = async (req, res, next) => {
             limit: parseInt(limit, 10) || 20,
             zoneId,
             strictZone,
-            fulfilmentMode
+            fulfilmentMode,
+            pincode
         });
 
         return sendResponse(res, 200, 'Search results fetched successfully', results.data);

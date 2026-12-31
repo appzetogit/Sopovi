@@ -8,6 +8,7 @@ import { BRAND_LOGO_ON_DARK } from "@/config/brandMark"
 import { useLocationSelector } from "../UserLayout"
 import SearchSuggestions, { useSearchSuggestions, useSuggestionKeyboard } from "../desktop/SearchSuggestions"
 import { useQuickEta } from "../desktop/useDeliveryEstimates"
+import { showsStore, useServiceOptions } from "../service/useServiceOptions"
 import { useBusinessSettings, usePublicCategories } from "../desktop/useDesktopShell"
 import { CategoryDrawer } from "../desktop/DesktopHeader"
 import useTypewriter from "../quick-mobile/useTypewriter"
@@ -42,6 +43,8 @@ export default function MobileHeader() {
   const { brandName } = useBusinessSettings()
   const [drawerOpen, setDrawerOpen] = useState(false)
   const eta = useQuickEta()
+  const services = useServiceOptions()
+  const storeMode = isQuick ? "quick" : "shop"
 
   const [q, setQ] = useState("")
   const [listening, setListening] = useState(false)
@@ -138,15 +141,15 @@ export default function MobileHeader() {
         </button>
 
         <div role="group" aria-label="Choose store" className="ml-auto flex shrink-0 items-center rounded-full border border-white/25 bg-black/20 p-0.5">
-          <button
+          {showsStore(services, "shop", storeMode) ? <button
             type="button"
             aria-pressed={!isQuick}
             onClick={() => setCommerceMode("standard")}
             className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold transition-all ${!isQuick ? "bg-white text-gray-950 shadow-xs" : "text-white/90"}`}
           >
             Shop
-          </button>
-          <button
+          </button> : null}
+          {showsStore(services, "quick", storeMode) ? <button
             type="button"
             aria-pressed={isQuick}
             onClick={() => setCommerceMode("quick")}
@@ -156,7 +159,7 @@ export default function MobileHeader() {
               ⚡
             </span>
             Quick
-          </button>
+          </button> : null}
         </div>
 
         <Link

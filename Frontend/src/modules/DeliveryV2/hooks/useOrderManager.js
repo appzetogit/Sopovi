@@ -119,6 +119,8 @@ export const useOrderManager = () => {
     try {
       const response = await deliveryAPI.confirmReachedPickup(orderId);
       if (response?.data?.success) {
+        // The store may have to give a code; the pickup screen then asks for it.
+        setActiveOrder({ ...activeOrder, pickupOtpRequired: response.data.data?.pickupOtpRequired ?? activeOrder.pickupOtpRequired });
         updateTripStatus('REACHED_PICKUP');
         // toast.info('Arrived at Seller');
       } else {
@@ -133,7 +135,7 @@ export const useOrderManager = () => {
   /**
    * Mark "Picked Up" (Confirm order ID & start delivery)
    */
-  const pickUpOrder = async (billImageUrl) => {
+  const pickUpOrder = async (billImageUrl, otp) => {
     const orderId = canonicalOrderId(activeOrder);
     try {
       // confirmOrderId(orderId, confirmedOrderId, location, data)
@@ -141,7 +143,7 @@ export const useOrderManager = () => {
         orderId,
         activeOrder.displayOrderId || activeOrder.orderId || orderId,
         riderLocation || {},
-        { billImageUrl }
+        { billImageUrl, otp }
       );
       
       if (response?.data?.success) {
@@ -151,7 +153,7 @@ export const useOrderManager = () => {
         throw new Error('Confirm order ID failed');
       }
     } catch (error) {
-      toast.error('Error confirming pickup');
+      toast.error(error?.response?.data?.message || 'Error confirming pickup');
       throw error;
     }
   };

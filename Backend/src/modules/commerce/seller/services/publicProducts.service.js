@@ -1,3 +1,4 @@
+import { limitSellersToPincode } from '../../shared/pincodeRules.js';
 import mongoose from 'mongoose';
 import { Product } from '../../admin/models/product.model.js';
 import { Category } from '../../admin/models/category.model.js';
@@ -89,6 +90,8 @@ export async function listPublicProducts(query = {}) {
         if (!mongoose.Types.ObjectId.isValid(sellerIdRaw)) return { products: [], total: 0 };
         sellerFilter._id = new mongoose.Types.ObjectId(sellerIdRaw);
     }
+
+    await limitSellersToPincode(sellerFilter, query.pincode, fulfilmentMode);
 
     const sellers = await Seller.find(sellerFilter)
         .select('_id sellerName slug status channels zoneId profileImage rating totalRatings ratingCount estimatedDeliveryTime estimatedDeliveryTimeMinutes location coverImages menuImages isActive isAcceptingOrders outletTimings openDays deliveryTimings openingTime closingTime')

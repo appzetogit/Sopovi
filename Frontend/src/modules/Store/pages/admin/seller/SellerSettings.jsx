@@ -4,7 +4,7 @@ import { Button } from "@store/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@store/components/ui/card"
 import { Input } from "@store/components/ui/input"
 import { Label } from "@store/components/ui/label"
-import { Clock, Loader2, Save } from "lucide-react"
+import { Clock, KeyRound, Loader2, Save } from "lucide-react"
 import { toast } from "sonner"
 
 const MIN_MINUTES = 1
@@ -125,6 +125,63 @@ export default function SellerSettings() {
           </div>
         </CardContent>
       </Card>
+
+      <PickupCodeSetting />
     </div>
+  )
+}
+
+/** Riders give the store's code before they take a Quick order. */
+function PickupCodeSetting() {
+  const [on, setOn] = useState(null)
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    adminAPI.getPickupOtpSetting()
+      .then((res) => setOn(res.data?.data?.requirePickupOtp === true))
+      .catch((error) => toast.error(error?.response?.data?.message || "Failed to load the pickup code setting."))
+  }, [])
+
+  const change = async () => {
+    setSaving(true)
+    try {
+      await adminAPI.savePickupOtpSetting(!on)
+      setOn(!on)
+      toast.success(on ? "Pickup code turned off." : "Pickup code turned on.")
+    } catch (error) {
+      toast.error(error?.response?.data?.message || "Failed to save.")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Card className="mt-6 border-slate-200 shadow-sm">
+      <CardHeader>
+        <div className="flex items-center gap-2">
+          <KeyRound className="h-5 w-5 text-slate-600" />
+          <CardTitle className="text-lg">Rider pickup code</CardTitle>
+        </div>
+        <CardDescription>
+          The store sees a 4 digit code on its Quick order. The rider must enter it to pick the order up.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex items-center justify-between gap-4">
+        <p className="text-sm text-gray-700">
+          {on ? "On: riders cannot pick up without the code." : "Off. Turn it on only after riders have an app version that asks for the code, or they will not be able to pick up."}
+        </p>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on === true}
+          aria-label="Rider pickup code"
+          disabled={on === null || saving}
+          onClick={change}
+          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-60 ${on ? "bg-green-600" : "bg-slate-300"}`}
+        >
+          <span className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${on ? "translate-x-6" : "translate-x-1"}`} />
+        </button>
+      </CardContent>
+    </Card>
   )
 }

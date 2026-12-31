@@ -10,6 +10,7 @@ DELETE /api/v1/admin/notifications/broadcast/:id
 DELETE /api/v1/admin/offer-banners/:id
 DELETE /api/v1/admin/offers/:id
 DELETE /api/v1/admin/orders/:orderId
+DELETE /api/v1/admin/pincodes/:pincode
 DELETE /api/v1/admin/product-reviews/:id
 DELETE /api/v1/admin/products/:id
 DELETE /api/v1/admin/push-campaigns/:id
@@ -82,6 +83,7 @@ GET /api/v1/admin/customers/:id
 GET /api/v1/admin/dashboard-stats
 GET /api/v1/admin/delivery-cash-limit
 GET /api/v1/admin/delivery-emergency-help
+GET /api/v1/admin/seller-settings/pickup-otp
 GET /api/v1/admin/delivery/:id
 GET /api/v1/admin/delivery/bonus-transactions
 GET /api/v1/admin/delivery/cash-limit-settlements
@@ -125,6 +127,7 @@ GET /api/v1/admin/orders/user-carts
 GET /api/v1/admin/orders/user-carts/:cartId/pricing
 GET /api/v1/admin/pages-social-media/:key
 GET /api/v1/admin/payment-settings
+GET /api/v1/admin/pincodes
 GET /api/v1/admin/power-scanning
 GET /api/v1/admin/product-reviews/
 GET /api/v1/admin/products
@@ -215,6 +218,7 @@ GET /api/v1/catalog/products/:id/reviews
 GET /api/v1/catalog/search/categories/admin
 GET /api/v1/catalog/search/products
 GET /api/v1/catalog/search/unified
+GET /api/v1/catalog/service-options
 GET /api/v1/catalog/stores
 GET /api/v1/catalog/stores/:id
 GET /api/v1/catalog/stores/:id/products
@@ -356,8 +360,10 @@ PATCH /api/v1/admin/categories/:id/make-global
 PATCH /api/v1/admin/categories/:id/reject
 PATCH /api/v1/admin/categories/:id/toggle
 PATCH /api/v1/admin/coins/settings
+PATCH /api/v1/admin/customers/:id/cod
 PATCH /api/v1/admin/customers/:id/status
 PATCH /api/v1/admin/delivery-cash-limit
+PATCH /api/v1/admin/seller-settings/pickup-otp
 PATCH /api/v1/admin/delivery/:id
 PATCH /api/v1/admin/delivery/:id/approve
 PATCH /api/v1/admin/delivery/:id/reject
@@ -381,6 +387,8 @@ PATCH /api/v1/admin/orders/:orderId/deassign-resend
 PATCH /api/v1/admin/orders/:orderId/mark-delivered
 PATCH /api/v1/admin/orders/:orderId/reject
 PATCH /api/v1/admin/payment-settings
+PATCH /api/v1/admin/pincodes/:pincode
+PATCH /api/v1/admin/pincodes/settings
 PATCH /api/v1/admin/power-scanning
 PATCH /api/v1/admin/product-reviews/:id/hide
 PATCH /api/v1/admin/product-reviews/:id/unhide
@@ -487,7 +495,10 @@ POST /api/v1/admin/offers
 POST /api/v1/admin/orders/:orderId/invoice
 POST /api/v1/admin/orders/:orderId/refund
 POST /api/v1/admin/orders/:orderId/resend-notification
+POST /api/v1/admin/orders/export
 POST /api/v1/admin/orders/invoices/day/generate
+POST /api/v1/admin/orders/labels/pdf
+POST /api/v1/admin/pincodes
 POST /api/v1/admin/products
 POST /api/v1/admin/products/bulk-approve
 POST /api/v1/admin/products/bulk-delete
@@ -608,6 +619,8 @@ POST /api/v1/seller/orders/:orderId/invoice
 POST /api/v1/seller/orders/:orderId/resend-notification
 POST /api/v1/seller/orders/:orderId/shipment
 POST /api/v1/seller/orders/:orderId/shipment/label
+POST /api/v1/seller/orders/export
+POST /api/v1/seller/orders/labels/pdf
 POST /api/v1/seller/products
 POST /api/v1/seller/profile/cover-images
 POST /api/v1/seller/profile/menu-image

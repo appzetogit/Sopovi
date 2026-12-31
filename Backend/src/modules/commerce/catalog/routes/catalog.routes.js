@@ -16,7 +16,7 @@ import searchRoutes from '../../search/routes/search.routes.js';
 import { listOfferBannersPublicController } from '../../admin/controllers/offerBanner.controller.js';
 import { getProductRecommendationsController } from '../../recommendations/controllers/recommendation.controller.js';
 import { listProductReviewsController } from '../../reviews/routes/productReview.routes.js';
-import { deliveryEstimateController } from '../controllers/deliveryEstimate.controller.js';
+import { deliveryEstimateController, serviceOptionsController } from '../controllers/deliveryEstimate.controller.js';
 
 /**
  * What a shopper browses, signed in or not: stores, their products, categories,
@@ -43,6 +43,8 @@ router.get('/categories/:id/attributes', getCategoryAttributesController);
 router.get('/attributes', listPublicAttributesController);
 // Shop (courier) delivery window for a pincode; the courier's answer is cached per pincode.
 router.get('/delivery-estimate', deliveryEstimateController);
+// Quick and Shop at a pincode / map point: which are available, and when each arrives.
+router.get('/service-options', optionalAuth, serviceOptionsController);
 router.get('/offers', optionalAuth, listPublicOffersController);
 // Offer banners for the Quick or Shop storefront (?mode=quick|shop).
 router.get('/offer-banners', listOfferBannersPublicController);

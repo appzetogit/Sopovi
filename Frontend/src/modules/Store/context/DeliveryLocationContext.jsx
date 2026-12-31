@@ -11,6 +11,8 @@ import { useLocation } from "@store/hooks/useLocation"
 import { useStoreMode, QUICK_BASE } from "@store/context/StoreModeContext"
 import { useZone } from "@store/hooks/useZone"
 import { useProfile } from "@store/context/ProfileContext"
+import { setBrowsePincode } from "@store/api/browsePincode.js"
+import { locationPincode } from "@store/components/user/desktop/useDeliveryEstimates"
 import {
   buildDisplayAddressText,
   buildEffectiveLocation,
@@ -103,6 +105,9 @@ export function DeliveryLocationProvider({ children }) {
       }),
     [deliveryAddressMode, defaultSavedAddress, liveLocation],
   )
+
+  // While rendering, not in an effect: the pages below ask for listings in theirs.
+  setBrowsePincode(locationPincode(effectiveLocation))
 
   const displayAddressText = useMemo(
     () =>

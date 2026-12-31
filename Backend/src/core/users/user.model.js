@@ -138,6 +138,11 @@ const userSchema = new mongoose.Schema(
             default: true,
             index: true
         },
+        /** Set by an admin: this customer must pay online. The note is for admins only. */
+        codBlocked: { type: Boolean, default: false },
+        codBlockedReason: { type: String, default: '', select: false },
+        codBlockedAt: { type: Date, default: null, select: false },
+        codBlockedBy: { type: mongoose.Schema.Types.ObjectId, default: null, select: false },
         role: {
             type: String,
             default: 'USER'

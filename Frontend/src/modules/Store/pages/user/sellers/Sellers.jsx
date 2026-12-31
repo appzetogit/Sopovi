@@ -1,3 +1,4 @@
+import { browsePincodeParam } from "@store/api/browsePincode.js"
 import { useEffect, useMemo, useState } from "react"
 import { useStoreMode } from "@store/context/StoreModeContext"
 import { Link } from "react-router-dom"
@@ -63,7 +64,7 @@ export default function Sellers() {
         if (zoneId) {
           params.zoneId = zoneId
         }
-        const response = await sellerAPI.getSellers(params, { noCache: true })
+        const response = await sellerAPI.getSellers({ ...browsePincodeParam(), ...params }, { noCache: true })
         const list =
           response?.data?.data?.sellers ||
           response?.data?.sellers ||

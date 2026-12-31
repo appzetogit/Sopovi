@@ -114,6 +114,8 @@ export function validateCreateOrderDto(body) {
         OfferOnline: z.number().min(0).optional(),
         zoneId: z.string().nullable().optional(),
         scheduledAt: z.string().datetime().optional(),
+        /** When the customer would like a Shop parcel: { date: 'YYYY-MM-DD', slot }. */
+        deliveryPreference: z.object({ date: z.string().max(10).nullish(), slot: z.string().max(20).nullish() }).nullish(),
         /** Reseller link click this order came through (see core/reseller). */
         resellerRef: z.string().max(64).optional()
     });

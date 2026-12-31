@@ -1,3 +1,4 @@
+import { browsePincodeParam } from "@store/api/browsePincode.js"
 import { shownPrice } from "@store/utils/finalPrice"
 import { useState, useMemo, useRef, useEffect, startTransition, useDeferredValue } from "react"
 import { useStoreMode } from "@store/context/StoreModeContext"
@@ -576,7 +577,7 @@ export default function CategoryPage() {
         }
         
         const params = { zoneId }
-        const response = await sellerAPI.getSellers(params)
+        const response = await sellerAPI.getSellers({ ...browsePincodeParam(), ...params })
 
         if (response.data && response.data.success && response.data.data && response.data.data.sellers) {
           const sellersArray = response.data.data.sellers

@@ -419,6 +419,11 @@ const orderSchema = new mongoose.Schema(
         },
         note: { type: String, default: '', trim: true },
         deliveryInstructions: { type: String, default: '', trim: true },
+        /** When the customer would like a Shop parcel (a wish, see deliveryPreference.js). */
+        deliveryPreference: {
+            date: { type: String, default: '' },
+            slot: { type: String, enum: ['', 'morning', 'afternoon', 'evening'], default: '' },
+        },
         acceptanceWindowSeconds: { type: Number, default: 240, min: 1 },
         acceptanceDeadlineAt: { type: Date, default: null },
         /**
@@ -467,6 +472,9 @@ const orderSchema = new mongoose.Schema(
         tripDurationMins: { type: Number, default: null, min: 0 },
         /** Plain 4-digit OTP for handover; cleared after successful verify (never expose to partner in API responses). */
         deliveryOtp: { type: String, default: '', select: false },
+        /** The store's code for its rider at pickup (pickupOtp.service.js); never sent to the rider or customer. */
+        pickupOtp: { type: String, default: '', select: false },
+        pickupOtpWrong: { type: Number, default: 0, select: false },
         deliveryVerification: {
             type: deliveryVerificationSchema,
             default: () => ({})

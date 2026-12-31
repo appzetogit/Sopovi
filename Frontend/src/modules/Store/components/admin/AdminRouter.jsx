@@ -22,6 +22,7 @@ const FeeSettings = lazy(() => import("@store/pages/admin/fee-settings/FeeSettin
 const ReferralSettings = lazy(() => import("@store/pages/admin/referral-settings/ReferralSettings"));
 // Seller Management
 const ZoneSetup = lazy(() => import("@store/pages/admin/seller/ZoneSetup"));
+const Pincodes = lazy(() => import("@store/pages/admin/pincodes/Pincodes"));
 const AddZone = lazy(() => import("@store/pages/admin/seller/AddZone"));
 const ViewZone = lazy(() => import("@store/pages/admin/seller/ViewZone"));
 const AllZonesMap = lazy(() => import("@store/pages/admin/seller/AllZonesMap"));
@@ -314,6 +315,7 @@ export default function AdminRouter() {
             <Route path="order-detect-delivery" element={<OrderDetectDelivery />} />
 
             {/* SELLER MANAGEMENT */}
+            <Route path="pincodes" element={<Pincodes />} />
             <Route path="zone-setup" element={<ZoneSetup />} />
             <Route path="zone-setup/map" element={<AllZonesMap />} />
             <Route path="zone-setup/delivery-boy-view" element={<DeliveryBoyViewMap />} />

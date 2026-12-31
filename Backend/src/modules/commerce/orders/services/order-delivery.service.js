@@ -1,4 +1,5 @@
 import { deliveryMilestone, riderAssigned } from '../../shared/notificationCopy.js';
+import { assertPickupOtp, pickupOtpAppliesTo } from './pickupOtp.service.js';
 import mongoose from 'mongoose';
 import sharp from 'sharp';
 import { deleteStoredFile, saveImageFile } from '../../../../services/storage.service.js';
@@ -217,9 +218,11 @@ export async function listActiveOrdersDelivery(deliveryPartnerId) {
     .lean();
   const txByOrder = new Map(txRows.map((tx) => [String(tx.orderId), tx]));
 
-  return orders.map((order) =>
-    sanitizeOrderForDeliveryPartner(mergeTransactionIntoOrder(order, txByOrder.get(String(order._id)) || null)),
-  );
+  return Promise.all(orders.map(async (order) => ({
+    ...sanitizeOrderForDeliveryPartner(mergeTransactionIntoOrder(order, txByOrder.get(String(order._id)) || null)),
+    // So the app still asks for the store's code after a restart.
+    pickupOtpRequired: await pickupOtpAppliesTo(order),
+  })));
 }
 
 /** The rider's first active order; kept for apps that show one order at a time. */
@@ -792,10 +795,12 @@ export async function confirmReachedPickupDelivery(orderId, deliveryPartnerId) {
     throw new ValidationError('Order already delivered');
   }
 
+  const forRider = async () => ({ ...sanitizeOrderForDeliveryPartner(order), pickupOtpRequired: await pickupOtpAppliesTo(order) });
+
   const currentPhase = order.deliveryState?.currentPhase || '';
   const currentStatus = order.deliveryState?.status || '';
   if (currentPhase === 'at_pickup' || currentStatus === 'reached_pickup') {
-    return order.toObject();
+    return forRider();
   }
 
   const from = currentStatus || currentPhase || order.orderStatus;
@@ -856,10 +861,10 @@ export async function confirmReachedPickupDelivery(orderId, deliveryPartnerId) {
     deliveryPhase: order.deliveryState?.currentPhase,
     deliveryStatus: order.deliveryState?.status,
   });
-  return order.toObject();
+  return forRider();
 }
 
-export async function confirmPickupDelivery(orderId, deliveryPartnerId, billImageUrl) {
+export async function confirmPickupDelivery(orderId, deliveryPartnerId, billImageUrl, otp) {
   const identity = buildOrderIdentityFilter(orderId);
   const order = await Order.findOne(identity).select('+deliveryOtp');
   if (!order) throw new NotFoundError('Order not found');
@@ -874,6 +879,7 @@ export async function confirmPickupDelivery(orderId, deliveryPartnerId, billImag
   if (!isStatusAdvance(from, nextStatus)) {
       throw new ValidationError(`Order is already at status '${from}'. Cannot re-mark as '${nextStatus}'.`);
   }
+  await assertPickupOtp(order, otp);
   order.orderStatus = nextStatus;
   order.deliveryState = {
     ...(order.deliveryState?.toObject?.() || order.deliveryState || {}),
@@ -913,7 +919,8 @@ export async function confirmPickupDelivery(orderId, deliveryPartnerId, billImag
     deliveryPartnerId,
     billImageUrl: billImageUrl || null,
   });
-  return order.toObject();
+  // Not the raw order: it holds the customer's handover code.
+  return sanitizeOrderForDeliveryPartner(order);
 }
 
 export async function confirmReachedDropDelivery(orderId, deliveryPartnerId) {

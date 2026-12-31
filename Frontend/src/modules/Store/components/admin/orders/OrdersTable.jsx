@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react"
+import { OrderCheckbox } from "@store/components/orders/BulkOrderBar"
 import { Eye, Printer, ArrowUpDown, Loader2, Check, X, Trash2, RefreshCw, Volume2, PackageCheck } from "lucide-react"
 
 const getStatusColor = (orderStatus) => {
@@ -50,6 +51,7 @@ export default function OrdersTable({
   totalPages: externalTotalPages,
   pageSize = 10,
   onPageChange,
+  selection,
 }) {
   const [internalCurrentPage, setInternalCurrentPage] = useState(1)
   const currentPage = serverPagination ? externalCurrentPage || 1 : internalCurrentPage
@@ -72,6 +74,9 @@ export default function OrdersTable({
     const end = start + itemsPerPage
     return orders.slice(start, end)
   }, [orders, currentPage, itemsPerPage, serverPagination])
+
+  const rowId = (order) => order.id || order._id || order.orderId
+  const pageIds = paginatedOrders.map(rowId)
 
   const handlePageChange = (page) => {
     if (serverPagination) {
@@ -169,6 +174,11 @@ export default function OrdersTable({
         <table className="w-full min-w-full">
           <thead className="bg-slate-50 border-b border-slate-200">
             <tr>
+              {selection && (
+                <th className="py-4 pl-6">
+                  <OrderCheckbox checked={selection.hasAll(pageIds)} onChange={() => selection.togglePage(pageIds)} label="Choose all orders on this page" />
+                </th>
+              )}
               {visibleColumns.si && (
                 <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">
                   <div className="flex items-center gap-2">
@@ -283,6 +293,11 @@ export default function OrdersTable({
                 key={order.orderId}
                 className="hover:bg-slate-50 transition-colors"
               >
+                {selection && (
+                  <td className="py-4 pl-6">
+                    <OrderCheckbox checked={selection.has(rowId(order))} onChange={() => selection.toggle(rowId(order))} label={`Choose order ${order.orderId}`} />
+                  </td>
+                )}
                 {visibleColumns.si && (
                   <td className="px-6 py-4 whitespace-nowrap">
                     <span className="text-sm font-medium text-slate-700">{(currentPage - 1) * itemsPerPage + index + 1}</span>

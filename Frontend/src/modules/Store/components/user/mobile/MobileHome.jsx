@@ -1,3 +1,4 @@
+import { browsePincodeParam } from "@store/api/browsePincode.js"
 import { comparePrice, shownPrice } from "@store/utils/finalPrice"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "react-router-dom"
@@ -317,7 +318,7 @@ export default function MobileHome({ heroBanners = [], products = [], loading = 
     const request =
       Number.isFinite(lat) && Number.isFinite(lng)
         ? catalogAPI.getNearbyStores({ lat, lng, limit: 10, ...(isQuick ? { fulfilmentMode: "quick" } : {}) })
-        : sellerAPI.getSellers({ limit: 10 })
+        : sellerAPI.getSellers({ limit: 10, ...browsePincodeParam() })
     request
       .then((res) => {
         const d = res?.data?.data

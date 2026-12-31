@@ -153,6 +153,23 @@ export default function Customers() {
     }
   }
 
+  const handleToggleCod = async (customer) => {
+    const id = customer._id || customer.id
+    const codAllowed = customer.codAllowed === false
+    let reason = ""
+    if (!codAllowed) {
+      reason = window.prompt(`Stop Cash on Delivery for ${customer.name}? Reason (optional, only admins see it):`, "")
+      if (reason === null) return
+    }
+    try {
+      await adminAPI.updateCustomerCod(id, { codAllowed, reason })
+      setCustomers((list) => list.map((c) => ((c._id || c.id) === id ? { ...c, codAllowed } : c)))
+      toast.success(codAllowed ? "Cash on Delivery allowed" : "Cash on Delivery stopped")
+    } catch (error) {
+      toast.error(error?.response?.data?.message || "Could not save")
+    }
+  }
+
   const handleViewDetails = async (customerId) => {
     try {
       setLoadingDetails(true)
@@ -400,19 +417,20 @@ export default function Customers() {
                   <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Total Order Amount</th>
                   <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Joining Date</th>
                   <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Active/Inactive</th>
+                  <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Cash on Delivery</th>
                   <th className="px-6 py-4 text-center text-[10px] font-bold text-slate-700 uppercase tracking-wider">Actions</th>
                 </tr>
               </thead>
               <tbody className="bg-white divide-y divide-slate-100">
                 {loading ? (
                   <tr>
-                    <td colSpan={8} className="px-6 py-8 text-center">
+                    <td colSpan={9} className="px-6 py-8 text-center">
                       <div className="text-sm text-slate-500">Loading customers...</div>
                     </td>
                   </tr>
                 ) : customers.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="px-6 py-8 text-center">
+                    <td colSpan={9} className="px-6 py-8 text-center">
                       <div className="text-sm text-slate-500">No customers found</div>
                     </td>
                   </tr>
@@ -476,6 +494,18 @@ export default function Customers() {
                             className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${customer.status ? "translate-x-6" : "translate-x-1"
                               }`}
                           />
+                        </button>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={customer.codAllowed !== false}
+                          aria-label={`Cash on Delivery for ${customer.name}`}
+                          onClick={() => handleToggleCod(customer)}
+                          className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 ${customer.codAllowed !== false ? "bg-green-600" : "bg-slate-300"}`}
+                        >
+                          <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${customer.codAllowed !== false ? "translate-x-6" : "translate-x-1"}`} />
                         </button>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-center">
@@ -573,6 +603,11 @@ export default function Customers() {
                           <CheckCircle className="w-3 h-3 text-green-600" />
                         )}
                       </div>
+                      {userDetails.codAllowed === false && (
+                        <p className="text-sm font-medium text-red-700">
+                          Cash on Delivery stopped{userDetails.codBlockedReason ? `: ${userDetails.codBlockedReason}` : ""}
+                        </p>
+                      )}
                       <div className="flex items-center gap-2 text-sm text-slate-600">
                         <CalendarIcon className="w-4 h-4" />
                         <span>Joined: {formatDateTime(userDetails.joiningDate)}</span>

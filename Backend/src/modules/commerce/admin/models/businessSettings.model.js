@@ -69,6 +69,10 @@ const businessSettingsSchema = new mongoose.Schema(
             online: { type: Boolean, default: null },
             cashOnDelivery: { type: Boolean, default: null }
         },
+        /** Pincodes without a rule of their own (pincode_rules): served, or not. */
+        unlistedPincodes: { type: String, enum: ['allowed', 'blocked'], default: 'allowed' },
+        /** Riders enter the store's code to confirm a Quick pickup. */
+        requirePickupOtp: { type: Boolean, default: false },
         /** Public social profile links shown in the storefront footer (https only). */
         socialLinks: {
             facebook: { type: String, default: '', trim: true },

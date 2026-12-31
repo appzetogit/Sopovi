@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react"
-import { useNavigate, useParams } from "react-router-dom"
+import { useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { MapPin, ArrowLeft, Save, X, Shapes, Search } from "lucide-react"
 import { adminAPI } from "@store/api"
 import { getGoogleMapsApiKey } from "@store/utils/googleMapsApiKey"
@@ -14,6 +14,7 @@ export default function AddZone() {
   const adminBase = useAdminBase()
   const navigate = useNavigate()
   const { id } = useParams()
+  const [searchParams] = useSearchParams()
   const isEditMode = !!id && !window.location.pathname.includes('/view/')
   const mapRef = useRef(null)
   const mapInstanceRef = useRef(null)
@@ -35,7 +36,9 @@ export default function AddZone() {
     zoneName: "",
     unit: "kilometer",
     etaMinutes: 10,
+    pincodes: searchParams.get("pincode") || "",
   })
+  const [findingPincode, setFindingPincode] = useState(false)
   
   const [coordinates, setCoordinates] = useState([])
   const [isDrawing, setIsDrawing] = useState(false)
@@ -136,6 +139,7 @@ export default function AddZone() {
           zoneName: zoneData.name || zoneData.zoneName || "",
           unit: zoneData.unit || "kilometer",
           etaMinutes: Number(zoneData.etaMinutes) || 10,
+          pincodes: (zoneData.pincodes || []).join(", "),
         })
         
         if (zoneData.coordinates && zoneData.coordinates.length > 0) {
@@ -609,6 +613,46 @@ export default function AddZone() {
     )
   }
 
+  /**
+   * Shows the first pincode on the map. With nothing drawn yet, its outer box
+   * becomes a starting shape to drag into place: Google gives no exact border.
+   */
+  const handleFindPincode = async () => {
+    const pincode = formData.pincodes.match(/[1-9]\d{5}/)?.[0]
+    const google = window.google
+    const map = mapInstanceRef.current
+    if (!pincode) {
+      alert("Enter a 6 digit pincode first")
+      return
+    }
+    if (!google?.maps || !map) {
+      alert("The map has not loaded yet")
+      return
+    }
+    setFindingPincode(true)
+    try {
+      const { results } = await new google.maps.Geocoder().geocode({
+        address: pincode,
+        componentRestrictions: { country: "IN", postalCode: pincode },
+      })
+      const box = results?.[0]?.geometry?.bounds || results?.[0]?.geometry?.viewport
+      if (!box) throw new Error("not found")
+      map.fitBounds(box)
+      if (coordinatesRef.current.length) return
+      const n = box.getNorthEast()
+      const s = box.getSouthWest()
+      const point = (lat, lng) => ({ latitude: Number(lat.toFixed(6)), longitude: Number(lng.toFixed(6)) })
+      const shape = [point(n.lat(), s.lng()), point(n.lat(), n.lng()), point(s.lat(), n.lng()), point(s.lat(), s.lng())]
+      setIsDrawing(false)
+      setCoordinates(shape)
+      drawExistingPolygon(google, map, shape)
+    } catch {
+      alert(`Could not find ${pincode} on the map. Please draw the zone by hand.`)
+    } finally {
+      setFindingPincode(false)
+    }
+  }
+
   const handleSubmit = async (e) => {
     e.preventDefault()
     
@@ -662,6 +706,7 @@ export default function AddZone() {
         country: formData.country,
         unit: formData.unit || "kilometer",
         coordinates: validCoordinates,
+        pincodes: formData.pincodes.split(/[\s,;]+/).filter(Boolean),
         isActive: true
       }
 
@@ -804,6 +849,31 @@ export default function AddZone() {
                     required
                   />
                   <p className="mt-1 text-xs text-slate-500">Shown to customers as &quot;Get it in N min&quot; in this zone (5–120).</p>
+                </div>
+
+                <div className="xl:col-span-2">
+                  <label htmlFor="zone-pincodes" className="block text-sm font-semibold text-slate-700 mb-2">
+                    Pincodes in this zone
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      id="zone-pincodes"
+                      type="text"
+                      value={formData.pincodes}
+                      onChange={(e) => handleInputChange("pincodes", e.target.value)}
+                      placeholder="452001, 452002"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleFindPincode}
+                      disabled={findingPincode || mapLoading}
+                      className="shrink-0 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                    >
+                      {findingPincode ? "Finding..." : "Find on map"}
+                    </button>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500">Find on map gives you a starting shape for the first pincode. Drag its corners to the right border.</p>
                 </div>
               </div>
             </div>

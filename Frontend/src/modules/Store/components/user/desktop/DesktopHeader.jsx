@@ -10,6 +10,7 @@ import { BRAND_LOGO_ON_DARK } from "@/config/brandMark"
 import { useLocationSelector } from "../UserLayout"
 import { useBusinessSettings, usePublicCategories } from "./useDesktopShell"
 import { locationPincode, useQuickEta } from "./useDeliveryEstimates"
+import { showsStore, useServiceOptions } from "../service/useServiceOptions"
 import { useQuickCartPanel } from "./quick/QuickCartPanel"
 import SearchSuggestions, { useSearchSuggestions, useSuggestionKeyboard } from "./SearchSuggestions"
 
@@ -231,6 +232,8 @@ export default function DesktopHeader({ onOpenSpin, desktopOnly = false }) {
   const { brandName, logoOnDark } = useBusinessSettings()
   const { categories, roots, tree } = usePublicCategories(zoneId)
   const quickEta = useQuickEta()
+  const services = useServiceOptions()
+  const storeMode = isQuick ? "quick" : "shop"
   const quickCart = useQuickCartPanel()
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [q, setQ] = useState("")
@@ -413,23 +416,23 @@ export default function DesktopHeader({ onOpenSpin, desktopOnly = false }) {
 
           <div role="group" aria-label="Choose store" className="ml-auto flex shrink-0 items-center lg:mx-1 lg:ml-0">
             <div className="flex rounded-full bg-black/20 backdrop-blur-md p-0.5 border border-white/20">
-              <button
+              {showsStore(services, "shop", storeMode) ? <button
                 type="button"
                 aria-pressed={!isQuick}
                 onClick={() => setCommerceMode("standard")}
                 className={`rounded-full px-2 py-0.5 text-[11px] font-bold transition-all lg:px-3.5 lg:py-1 lg:text-[13px] ${!isQuick ? "bg-white text-gray-950 shadow-sm" : "text-white hover:bg-white/10"}`}
               >
                 Shop
-              </button>
-              <button
+              </button> : null}
+              {showsStore(services, "quick", storeMode) ? <button
                 type="button"
                 aria-pressed={isQuick}
                 onClick={() => setCommerceMode("quick")}
                 className={`rounded-full px-2 py-0.5 text-[11px] font-bold transition-all lg:px-3.5 lg:py-1 lg:text-[13px] ${isQuick ? "bg-white text-gray-950 shadow-sm" : "text-white hover:bg-white/10"}`}
               >
                 <span className="lg:hidden">Quick</span>
-                <span className="hidden lg:inline">Quick - 10 min</span>
-              </button>
+                <span className="hidden lg:inline">Quick - {services?.quick?.etaMinutes || quickEta} min</span>
+              </button> : null}
             </div>
           </div>
 

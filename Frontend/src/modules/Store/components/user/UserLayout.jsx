@@ -5,7 +5,7 @@ import { captureResellerRef } from "@store/api/resellerRef.js"
 import { DeliveryLocationProvider } from "@store/context/DeliveryLocationContext"
 import LocationPrompt from "./LocationPrompt"
 import { CartProvider } from "@store/context/CartContext"
-import { getStoreModeFromPath, useStoreMode } from "@store/context/StoreModeContext"
+import { QUICK_BASE, getStoreModeFromPath, useStoreMode } from "@store/context/StoreModeContext"
 import AutoCouponController from "@store/components/user/AutoCouponController"
 import { OrdersProvider } from "@store/context/OrdersContext"
 const debugLog = (...args) => {}
@@ -21,6 +21,7 @@ import ReorderIntake from "./mobile/ReorderIntake"
 import { QuickLayoutProvider } from "./quick-mobile/QuickLayoutContext"
 import DesktopFooter from "./desktop/DesktopFooter"
 import QuickZoneStrip from "./desktop/QuickZoneStrip"
+import ServiceChooser from "./service/ServiceChooser"
 import QuickCartDock, { QuickCartUIProvider } from "./desktop/quick/QuickCartPanel"
 import GeminiAssistantWidget from "./GeminiAssistantWidget"
 import SpinWheelModal from "./SpinWheelModal"
@@ -271,6 +272,7 @@ export default function UserLayout() {
                       <QuickZoneStrip />
                     </div>
                   )}
+                  {showDesktopShell && (normalizedPath === "/" || normalizedPath === QUICK_BASE) && <ServiceChooser />}
                   {/* Room for the phone's tab bar, which floats over the page. */}
                   {/* clip, not hidden: hidden makes <main> a scroll container and
                       every sticky bar inside a page stops sticking. */}

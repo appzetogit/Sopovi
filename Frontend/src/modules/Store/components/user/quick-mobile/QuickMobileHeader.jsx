@@ -7,6 +7,7 @@ import { useStoreMode } from "@store/context/StoreModeContext"
 import { isModuleAuthenticated } from "@store/utils/auth"
 import { useLocationSelector } from "../UserLayout"
 import { useQuickEta } from "../desktop/useDeliveryEstimates"
+import { showsStore, useServiceOptions } from "../service/useServiceOptions"
 import { usePublicCategories } from "../desktop/useDesktopShell"
 import { mediaUrl } from "../desktop/desktopCart"
 import SearchSuggestions, { useSearchSuggestions, useSuggestionKeyboard } from "../desktop/SearchSuggestions"
@@ -27,6 +28,8 @@ const SpeechRecognition =
 
 function EtaBlock() {
   const eta = useQuickEta()
+  const services = useServiceOptions()
+  const notHere = services?.quick?.available === false && !services.quick.needsLocation
   const { effectiveLocation, displayAddressText, setCommerceMode } = useDeliveryLocation()
   const { openLocationSelector } = useLocationSelector()
   const signedIn = isModuleAuthenticated("user")
@@ -85,14 +88,14 @@ function EtaBlock() {
       {/* Top right: the Shop | Quick switch (the way back to Shop), coins and account. */}
       <div className="mb-1.5 flex items-center justify-end gap-2">
         <div role="group" aria-label="Choose store" className="inline-flex items-center rounded-full border border-wh-border bg-wh-surface p-0.5 shadow-sm">
-          <button
+          {showsStore(services, "shop", "quick") ? <button
             type="button"
             aria-pressed="false"
             onClick={() => setCommerceMode("standard")}
             className="rounded-full px-3 py-1 text-[12px] font-bold text-wh-muted active:scale-95"
           >
             Shop
-          </button>
+          </button> : null}
           <button
             type="button"
             aria-pressed="true"
@@ -122,11 +125,11 @@ function EtaBlock() {
       </div>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[13px] font-bold text-wh-text">Delivery in</p>
+          <p className="text-[13px] font-bold text-wh-text">{notHere ? "Quick delivery" : "Delivery in"}</p>
           <div className="mt-0.5 flex flex-wrap items-center gap-2">
             {/* The number eases in whenever the address (and so the ETA) changes. */}
             <span key={eta} className="wh-reveal is-visible text-[27px] font-black leading-none tracking-tight text-wh-text">
-              {eta} minutes
+              {notHere ? "Not here yet" : `${services?.quick?.etaMinutes || eta} minutes`}
             </span>
             <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-wh-success opacity-60 motion-reduce:animate-none" />

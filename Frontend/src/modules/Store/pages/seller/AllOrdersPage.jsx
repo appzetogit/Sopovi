@@ -18,6 +18,7 @@ import { useSellerNotifications } from "@store/hooks/useSellerNotifications"
 import { getSellerCookingNote } from "@store/utils/orderCookingNote"
 import OrderDetailPage from "@store/pages/seller/OrderDetailPage"
 import SellerReturnsPanel from "@store/pages/seller/SellerReturnsPanel"
+import BulkOrderBar, { OrderCheckbox, useOrderSelection } from "@store/components/orders/BulkOrderBar"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
 const debugError = (...args) => {}
@@ -161,6 +162,7 @@ export default function AllOrdersPage() {
     pages: 1,
   })
   const { newOrder } = useSellerNotifications()
+  const selection = useOrderSelection()
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -648,6 +650,17 @@ export default function AllOrdersPage() {
           </div>
         )}
         
+        {!loading && !error && filteredOrders.length > 0 && (
+          <label className="flex w-fit cursor-pointer items-center gap-2 text-sm font-semibold text-gray-900">
+            <OrderCheckbox
+              checked={selection.hasAll(filteredOrders.map((o) => o.mongoId || o.id))}
+              onChange={() => selection.togglePage(filteredOrders.map((o) => o.mongoId || o.id))}
+              label="Choose all orders on this page"
+            />
+            Choose all on this page
+          </label>
+        )}
+
         {!loading && !error && (
           <AnimatePresence mode="popLayout">
             {filteredOrders.length === 0 ? (
@@ -687,6 +700,7 @@ export default function AllOrdersPage() {
             {/* Status and Order ID Row */}
             <div className="flex items-start justify-between mb-3">
               <div className="flex items-center gap-2 flex-wrap">
+                <OrderCheckbox checked={selection.has(order.mongoId || order.id)} onChange={() => selection.toggle(order.mongoId || order.id)} label={`Choose order ${order.id}`} />
                 <span className="px-2.5 py-1 rounded text-xs font-bold" style={getStatusColor(order.status)}>
                   {order.status}
                 </span>
@@ -793,6 +807,7 @@ export default function AllOrdersPage() {
             </div>
           </div>
         )}
+        <BulkOrderBar api={sellerAPI} selection={selection} />
       </div>
 
       {/* Date Range Popup */}

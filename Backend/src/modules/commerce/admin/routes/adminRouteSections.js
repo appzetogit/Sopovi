@@ -92,7 +92,8 @@ export const resolveAccessFromRequest = (path = '', method = '') => {
         path.startsWith('/seller-settings') ||
         path.startsWith('/seller-subscription-settings') ||
         path.startsWith('/seller-subscriptions') ||
-        path.startsWith('/zones')
+        path.startsWith('/zones') ||
+        path.startsWith('/pincodes')
     ) return at('seller_management');
 
     // Catalog.
@@ -110,6 +111,8 @@ export const resolveAccessFromRequest = (path = '', method = '') => {
     // Refunds and returns are their own permission, apart from orders.
     if (/^\/orders\/[^/]+\/refund$/.test(path)) return at('refunds', viewOr('approve'));
     if (/^\/orders\/[^/]+\/invoice$/.test(path) && !isGet) return at('order_management', 'edit');
+    if (path === '/orders/labels/pdf') return at('order_management', 'view');
+    if (path === '/orders/export') return at('order_management', 'export');
     if (path === '/orders/invoices/day/generate') return at('order_management', 'edit');
     if (path.startsWith('/returns')) return at('refunds', DECISION.test(path) || /\/receive$/.test(path) ? viewOr('approve') : byMethod);
     if (path.startsWith('/orders') || path.startsWith('/order-detect-delivery')) return at('order_management');

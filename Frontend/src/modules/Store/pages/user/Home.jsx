@@ -1,3 +1,4 @@
+import { browsePincodeParam } from "@store/api/browsePincode.js"
 import { useSearchParams, Link, useNavigate } from "react-router-dom";
 import { useStoreMode } from "@store/context/StoreModeContext"
 import React, {
@@ -1837,7 +1838,7 @@ export default function Home() {
         params.fulfilmentMode = fulfilmentMode;
 
         debugLog("Fetching sellers with params:", params);
-        const response = await sellerAPI.getSellers(params);
+        const response = await sellerAPI.getSellers({ ...browsePincodeParam(), ...params });
         debugLog("Sellers API response:", response.data);
 
         // If a newer request started, ignore this response to avoid races/flicker.

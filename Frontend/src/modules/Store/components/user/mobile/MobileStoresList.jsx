@@ -1,3 +1,4 @@
+import { browsePincodeParam } from "@store/api/browsePincode.js"
 import { useEffect, useMemo, useState } from "react"
 import { Link } from "react-router-dom"
 import { Clock, Heart, MapPin, Star } from "lucide-react"
@@ -36,7 +37,7 @@ export default function MobileStoresList() {
     Promise.all([
       (near
         ? catalogAPI.getNearbyStores({ lat, lng, limit: 50, ...(isQuick ? { fulfilmentMode: "quick" } : {}) })
-        : sellerAPI.getSellers({ limit: 50 })
+        : sellerAPI.getSellers({ limit: 50, ...browsePincodeParam() })
       ).then((r) => {
         const d = r?.data?.data
         return d?.stores || d?.sellers || (Array.isArray(d) ? d : [])

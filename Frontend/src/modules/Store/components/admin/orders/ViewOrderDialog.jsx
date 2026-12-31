@@ -16,6 +16,7 @@ import { getCartCompareItemTotal, getLineCompareUnitPrice } from "@store/utils/p
 import { DualMoney } from "@store/components/user/ProductPriceDisplay"
 import { resolveMediaUrl } from "@/shared/utils/mediaUrl"
 import OrderInvoicePanel from "./OrderInvoicePanel"
+import { formatDeliveryPreference } from "@store/components/user/service/DeliveryPreferenceCard"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
 const debugError = (...args) => {}
@@ -387,6 +388,17 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order }) {
                   )
                 })}
               </div>
+            </div>
+          )}
+
+          {(formatDeliveryPreference(detail?.deliveryPreference) || detail?.pickupOtp?.required) && (
+            <div className="space-y-2 border-t border-slate-200 pt-4 text-sm text-slate-900">
+              {formatDeliveryPreference(detail.deliveryPreference) && (
+                <p><span className="font-semibold">Customer wants it:</span> {formatDeliveryPreference(detail.deliveryPreference)}</p>
+              )}
+              {detail.pickupOtp?.required && (
+                <p><span className="font-semibold">Rider pickup code:</span> {detail.pickupOtp.code || "shown while a rider is on the way to the store"}</p>
+              )}
             </div>
           )}
 

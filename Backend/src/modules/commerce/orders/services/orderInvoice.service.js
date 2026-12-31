@@ -304,8 +304,8 @@ async function hsnFromProducts(order) {
     return Object.fromEntries(products.filter((p) => p.hsnCode).map((p) => [String(p._id), p.hsnCode]));
 }
 
-const SELLER_FIELDS = 'sellerName ownerPhone primaryContactNumber gstNumber panNumber location addressLine1 addressLine2 area city state pincode';
-const loadSeller = (sellerId) => Seller.findById(sellerId).select(SELLER_FIELDS).lean();
+export const LABEL_SELLER_FIELDS = 'sellerName ownerPhone primaryContactNumber gstNumber panNumber location addressLine1 addressLine2 area city state pincode';
+const loadSeller = (sellerId) => Seller.findById(sellerId).select(LABEL_SELLER_FIELDS).lean();
 
 const HSN_RX = /^[0-9]{4,8}$/;
 
@@ -491,7 +491,7 @@ export async function getDayInvoices(query = {}) {
     if (!orders.length) throw new NotFoundError('No invoices for this day');
     const sellerIds = [...new Set(orders.map((o) => String(o.sellerId)))];
     const [sellers, productHsn] = await Promise.all([
-        Seller.find({ _id: { $in: sellerIds } }).select(SELLER_FIELDS).lean(),
+        Seller.find({ _id: { $in: sellerIds } }).select(LABEL_SELLER_FIELDS).lean(),
         hsnFromProducts({ items: orders.flatMap((o) => o.items || []) }),
     ]);
     const bySeller = new Map(sellers.map((s) => [String(s._id), s]));

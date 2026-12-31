@@ -1,6 +1,7 @@
 import { Seller } from '../../seller/models/seller.model.js';
 import { Product } from '../../admin/models/product.model.js';
 import { Category } from '../../admin/models/category.model.js';
+import { limitSellersToPincode } from '../../shared/pincodeRules.js';
 import mongoose from 'mongoose';
 import { parseFulfilmentMode, fulfilmentModeProductFilter, fulfilmentModeSellerFilter } from '../validators/storefront.validator.js';
 
@@ -98,6 +99,8 @@ export const searchUnified = async (query = {}, options = {}) => {
     if (zoneId && mongoose.Types.ObjectId.isValid(zoneId)) {
         sellerFilter.zoneId = new mongoose.Types.ObjectId(zoneId);
     }
+
+    await limitSellersToPincode(sellerFilter, query.pincode, fulfilmentMode);
 
     if (minRating) {
         sellerFilter.rating = { $gte: parseFloat(minRating) };

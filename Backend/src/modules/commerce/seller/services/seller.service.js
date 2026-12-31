@@ -12,6 +12,7 @@ import { recordAudit } from '../../../../core/audit/audit.service.js';
 import { isValidAadhaar, normalizeAadhaar } from '../../../../core/kyc/aadhaar.js';
 import { revokeAllSellerSessions } from '../../../../core/auth/sessionVersion.js';
 import { RefreshToken } from '../../../../core/refreshTokens/refreshToken.model.js';
+import { limitSellersToPincode } from '../../shared/pincodeRules.js';
 import mongoose from 'mongoose';
 import { Zone } from '../../admin/models/zone.model.js';
 import { Offer } from '../../admin/models/offer.model.js';
@@ -1957,6 +1958,7 @@ export const listApprovedSellers = async (query = {}) => {
     if (zoneIdRaw && mongoose.Types.ObjectId.isValid(zoneIdRaw)) {
         filter.zoneId = new mongoose.Types.ObjectId(zoneIdRaw);
     }
+    await limitSellersToPincode(filter, query.pincode, fulfilmentMode);
 
     const lat = toFiniteNumber(query.lat);
     const lng = toFiniteNumber(query.lng);

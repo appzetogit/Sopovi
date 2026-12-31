@@ -6,6 +6,7 @@ import apiClient from "./axios.js";
 import { API_BASE_URL, API_ENDPOINTS } from "./config.js";
 import * as authService from "./auth.js";
 import { withResellerRef } from "./resellerRef.js";
+import { browsePincodeParam } from "./browsePincode.js";
 import { resolveMediaUrl } from "../../shared/utils/mediaUrl.js";
 
 const stub = () =>
@@ -20,7 +21,7 @@ const stub = () =>
 /** Search API - unified search for user app */
 export const searchAPI = {
   unifiedSearch: (params = {}) =>
-    apiClient.get("/catalog/search/unified", { params }),
+    apiClient.get("/catalog/search/unified", { params: { ...browsePincodeParam(), ...params } }),
   getAdminCategories: (params = {}) =>
     apiClient.get("/catalog/search/categories/admin", { params }),
   /**
@@ -30,7 +31,7 @@ export const searchAPI = {
    */
   searchProducts: ({ attrs = {}, ...params } = {}) => {
     // Price filters, sorting and ranges work on the final prices the storefront shows.
-    const query = { finalPrices: 1, ...params };
+    const query = { finalPrices: 1, ...browsePincodeParam(), ...params };
     for (const [name, values] of Object.entries(attrs)) {
       const list = (Array.isArray(values) ? values : [values]).filter(Boolean);
       if (list.length) query[`attr[${name}]`] = list.join(",");
@@ -45,7 +46,7 @@ export const catalogAPI = {
   getProduct: (id) => apiClient.get(`/catalog/products/${id}`),
   /** Approved stores nearest first; `{ lat, lng, radiusKm, limit }`. */
   getNearbyStores: (params = {}) =>
-    apiClient.get("/catalog/stores/nearby", { params }),
+    apiClient.get("/catalog/stores/nearby", { params: { ...browsePincodeParam(), ...params } }),
   /** Filterable attributes (Size, Color…) with values and swatch colours. */
   getAttributes: () => apiClient.get("/catalog/attributes"),
   /** The attributes a category's products vary by, for the variant editor. */
@@ -64,6 +65,9 @@ export const catalogAPI = {
   /** Shop delivery window `{ minDays, maxDays, fromDate, toDate }`; `{ pincode, fulfilmentMode: "standard" }`. */
   getDeliveryEstimate: (params = {}) =>
     apiClient.get("/catalog/delivery-estimate", { params }),
+  /** Quick and Shop at a place, each with its timing, and whether cash is allowed; `{ pincode, lat, lng }`. */
+  getServiceOptions: (params = {}) =>
+    apiClient.get("/catalog/service-options", { params }),
   /** The Quick phone home: themes, featured cards, campaigns and category groups. */
   getQuickHome: (zoneId) =>
     apiClient.get("/content/quick-home", { params: zoneId ? { zoneId } : {} }),
@@ -952,6 +956,31 @@ export const adminAPI = {
       contextModule: "admin",
     }),
   /** Seller's tax invoice + shipping label for an order (404 INVOICE_NOT_GENERATED until made). */
+  /** `{ codAllowed, reason }`: whether this customer may pay on delivery. */
+  updateCustomerCod: (id, body) =>
+    apiClient.patch(`/admin/customers/${String(id)}/cod`, body, { contextModule: "admin" }),
+  /** Services, stores and cash per pincode; `{ search, off: quick|shop|cod, page, limit }`. */
+  getPincodes: (params = {}) =>
+    apiClient.get("/admin/pincodes", { params, contextModule: "admin" }),
+  /** Adds or changes many: `{ pincodes: "452001, 452010-452015", quick, shop, cod, sellerIds, area }`. */
+  savePincodes: (body) =>
+    apiClient.post("/admin/pincodes", body, { contextModule: "admin" }),
+  updatePincode: (pincode, body) =>
+    apiClient.patch(`/admin/pincodes/${pincode}`, body, { contextModule: "admin" }),
+  deletePincode: (pincode) =>
+    apiClient.delete(`/admin/pincodes/${pincode}`, { contextModule: "admin" }),
+  savePincodeSettings: (body) =>
+    apiClient.patch("/admin/pincodes/settings", body, { contextModule: "admin" }),
+  getPickupOtpSetting: () =>
+    apiClient.get("/admin/seller-settings/pickup-otp", { contextModule: "admin" }),
+  savePickupOtpSetting: (requirePickupOtp) =>
+    apiClient.patch("/admin/seller-settings/pickup-otp", { requirePickupOtp }, { contextModule: "admin" }),
+  /** Labels of many booked parcels in one PDF: `{ orderIds, layout: "roll" | "a4" }`. */
+  getBulkLabelsPdf: (body) =>
+    apiClient.post("/admin/orders/labels/pdf", body, { responseType: "blob", timeout: 180000, contextModule: "admin" }),
+  /** Many orders as Excel: `{ orderIds }` or `{ from, to, status }`. */
+  exportOrders: (body) =>
+    apiClient.post("/admin/orders/export", body, { responseType: "blob", timeout: 180000, contextModule: "admin" }),
   getOrderInvoice: (orderId) =>
     apiClient.get(`/admin/orders/${String(orderId)}/invoice`, { contextModule: "admin" }),
   getOrderInvoicePdf: (orderId) =>
@@ -1915,6 +1944,12 @@ export const sellerAPI = {
   /** The Sopovi label of a booked courier parcel, alone (PDF). */
   getParcelLabelPdf: (orderId) =>
     apiClient.get(`/seller/orders/${String(orderId)}/shipment/label/pdf`, { responseType: "blob", contextModule: "seller" }),
+  /** Labels of many booked parcels in one PDF: `{ orderIds, layout: "roll" | "a4" }`. */
+  getBulkLabelsPdf: (body) =>
+    apiClient.post("/seller/orders/labels/pdf", body, { responseType: "blob", timeout: 180000, contextModule: "seller" }),
+  /** Many orders as Excel: `{ orderIds }` or `{ from, to, status }`. */
+  exportOrders: (body) =>
+    apiClient.post("/seller/orders/export", body, { responseType: "blob", timeout: 180000, contextModule: "seller" }),
   /** Label on top, tax invoice below (A4 PDF). Makes the invoice the first time. */
   getLabelWithInvoicePdf: async (orderId) => {
     await apiClient.post(`/seller/orders/${String(orderId)}/invoice`, {}, { contextModule: "seller" })
@@ -1988,7 +2023,7 @@ export const sellerAPI = {
     getPublicSellerOutletTimingsOnce(id, config),
   /** Public: approved products for user category/search pages (zone + optional category slug) */
   getPublicProducts: (params = {}, config = {}) =>
-    getPublicProductsOnce(params, config),
+    getPublicProductsOnce({ ...browsePincodeParam(), ...params }, config),
   getPublicOffers: (params = {}, config = {}) =>
     apiClient.get("/catalog/offers", { params, ...config }),
   /** Resend delivery notification (seller dashboard) */
@@ -2542,6 +2577,7 @@ export const deliveryAPI = {
         latitude: location.lat,
         longitude: location.lng,
         billImageUrl: data.billImageUrl,
+        otp: data.otp,
       },
       {
         contextModule: "delivery",

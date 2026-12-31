@@ -1,3 +1,5 @@
+import BulkOrderBar, { OrderCheckbox, useOrderSelection } from "@store/components/orders/BulkOrderBar"
+import { canCurrentAdminAction } from "@store/utils/adminRbac"
 import { useState, useEffect, useRef, useCallback, useMemo } from "react"
 import { useSearchParams } from "react-router-dom"
 import io from "socket.io-client"
@@ -78,6 +80,7 @@ export default function OrdersPage({ statusKey = "all" }) {
   const [deletingOrderId, setDeletingOrderId] = useState(null)
   const [refundModalOpen, setRefundModalOpen] = useState(false)
   const [dayInvoicesOpen, setDayInvoicesOpen] = useState(false)
+  const selection = useOrderSelection()
   const [selectedOrderForRefund, setSelectedOrderForRefund] = useState(null)
   const showLoadingSkeleton = useDelayedLoading(isInitialLoading, { delay: 120, minDuration: 360 })
   const seenOrderIdsRef = useRef(new Set())
@@ -1400,6 +1403,7 @@ export default function OrdersPage({ statusKey = "all" }) {
         totalPages={apiTotalPages}
         pageSize={PAGE_SIZE}
         onPageChange={setApiPage}
+        selection={selection}
         onViewOrder={handleViewOrder}
         onPrintOrder={handlePrintOrder}
         onRefund={handleRefund}
@@ -1425,6 +1429,7 @@ export default function OrdersPage({ statusKey = "all" }) {
           statusKey === "out-for-delivery"
         }
       />
+      <BulkOrderBar api={adminAPI} selection={selection} canPrint={fulfilmentMode === "standard"} canExport={canCurrentAdminAction("export")} />
     </div>
   )
 }

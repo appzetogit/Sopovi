@@ -28,6 +28,7 @@ import { openPdf } from "@store/utils/openPdf"
 import useSellerBackNavigation from "@store/hooks/useSellerBackNavigation"
 import { getTimelineStatusLabel, getTimelineRoleLabel } from "@store/utils/orderStatus"
 import { getSellerCookingNote } from "@store/utils/orderCookingNote"
+import { formatDeliveryPreference } from "@store/components/user/service/DeliveryPreferenceCard"
 
 const formatMoney = (value) => `₹${Number(value || 0).toFixed(2)}`
 const toNumber = (value) => {
@@ -212,6 +213,7 @@ export default function OrderDetailPage({
   const deliveryAddress = order.deliveryAddress?.formattedAddress || order.deliveryAddress?.address || 
                          (order.deliveryAddress?.street ? `${order.deliveryAddress.street}, ${order.deliveryAddress.city || ""}` : "Address not specified")
   const cookingNote = getSellerCookingNote(order)
+  const deliveryPreference = formatDeliveryPreference(order.deliveryPreference)
 
   return (
     <div className={`${isSidebar ? "h-full flex flex-col overflow-hidden" : "min-h-screen"} bg-[#F8F9FB] ${isSidebar ? "" : "pb-[calc(5rem+env(safe-area-inset-bottom))]"}`}>
@@ -252,6 +254,18 @@ export default function OrderDetailPage({
           </div>
         </div>
 
+        {order.pickupOtp?.required && (
+          <div className="flex items-center justify-between gap-4 rounded-3xl border border-emerald-200 bg-emerald-50 p-5">
+            <div>
+              <h3 className="text-sm font-black text-gray-900">Rider pickup code</h3>
+              <p className="mt-0.5 text-xs font-medium text-gray-700">
+                {order.pickupOtp.code ? "Tell this to the rider when you hand over the order." : "It shows here while a rider is coming for this order. Open the order again to see it."}
+              </p>
+            </div>
+            {order.pickupOtp.code && <span className="font-mono text-3xl font-black tracking-[0.15em] text-emerald-800">{order.pickupOtp.code}</span>}
+          </div>
+        )}
+
         {/* Customer & Delivery Section */}
         <div className="bg-white rounded-3xl p-5 border border-gray-100 shadow-sm shadow-gray-100/50 space-y-6">
           <div className="flex items-center justify-between">
@@ -282,6 +296,7 @@ export default function OrderDetailPage({
               <div>
                 <h3 className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Delivery Address</h3>
                 <p className="text-sm font-bold text-gray-700 leading-relaxed mt-0.5">{deliveryAddress}</p>
+                {deliveryPreference && <p className="mt-1 text-xs font-bold text-gray-900">Customer wants it: {deliveryPreference}</p>}
               </div>
             </div>
           </div>

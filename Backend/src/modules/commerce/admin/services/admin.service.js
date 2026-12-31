@@ -1,4 +1,5 @@
 import { assertCustomerPriceWithinMrp, forCustomer, loadCommission } from '../../shared/commission.js';
+import { parsePincodes } from './pincode.service.js';
 import mongoose from 'mongoose';
 import { categoryGstFields } from '../../shared/categoryGst.js';
 import { orderFulfilmentModeFilter } from '../validators/adminPanel.validator.js';
@@ -1587,6 +1588,7 @@ export async function getCustomers(query = {}) {
                         countryCode: 1,
                         isVerified: 1,
                         isActive: 1,
+                        codBlocked: 1,
                         createdAt: 1,
                         profileImage: 1,
                         totalOrder: 1,
@@ -1602,7 +1604,7 @@ export async function getCustomers(query = {}) {
                 .sort(sort)
                 .skip(skip)
                 .limit(limit)
-                .select('name email phone countryCode isVerified isActive createdAt profileImage')
+                .select('name email phone countryCode isVerified isActive codBlocked createdAt profileImage')
                 .lean(),
             User.countDocuments(filter),
         ]);
@@ -1661,6 +1663,7 @@ export async function getCustomers(query = {}) {
         status: u.isActive !== false,
         isActive: u.isActive !== false,
         isVerified: u.isVerified === true,
+        codAllowed: !u.codBlocked,
         totalOrder: stats.totalOrder,
         totalOrderAmount: stats.totalOrderAmount,
         joiningDate: u.createdAt,
@@ -1678,7 +1681,7 @@ export async function getCustomers(query = {}) {
 
 export async function getCustomerById(id) {
     if (!id || !mongoose.Types.ObjectId.isValid(id)) return null;
-    const u = await User.findById(id).select('-__v').lean();
+    const u = await User.findById(id).select('+codBlockedReason').lean();
     if (!u) return null;
     const customerObjectId = new mongoose.Types.ObjectId(id);
     const orderStats = await Order.aggregate([
@@ -1713,6 +1716,8 @@ export async function getCustomerById(id) {
         status: u.isActive !== false,
         isActive: u.isActive !== false,
         isVerified: u.isVerified === true,
+        codAllowed: !u.codBlocked,
+        codBlockedReason: u.codBlockedReason || '',
         totalOrders: Number(stats.totalOrders || 0),
         totalOrder: Number(stats.totalOrders || 0),
         totalOrderAmount: Number(stats.totalOrderAmount || 0),
@@ -5807,6 +5812,7 @@ export async function createZone(body) {
 
     const zone = new Zone({
         etaMinutes: eta.value ?? DEFAULT_ZONE_ETA_MINUTES,
+        pincodes: body.pincodes?.length ? parsePincodes(body.pincodes) : [],
         name,
         zoneName: body.zoneName && body.zoneName.trim() ? body.zoneName.trim() : name,
         country: (body.country && body.country.trim()) || 'India',
@@ -5826,6 +5832,7 @@ export async function updateZone(id, body) {
     const zone = await Zone.findById(id);
     if (!zone) return null;
     if (eta.value !== undefined) zone.etaMinutes = eta.value;
+    if (body.pincodes !== undefined) zone.pincodes = body.pincodes?.length ? parsePincodes(body.pincodes) : [];
 
     if (body.name !== undefined) zone.name = String(body.name).trim();
     if (body.zoneName !== undefined) zone.zoneName = String(body.zoneName).trim();

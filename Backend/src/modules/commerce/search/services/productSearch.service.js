@@ -1,3 +1,4 @@
+import { limitSellersToPincode } from '../../shared/pincodeRules.js';
 import mongoose from 'mongoose';
 import { Seller } from '../../seller/models/seller.model.js';
 import { Product } from '../../admin/models/product.model.js';
@@ -249,6 +250,7 @@ export async function searchProducts(query = {}) {
     // that nobody can deliver.
     const sellerFilter = { status: 'approved', ...(fulfilmentModeSellerFilter(fulfilmentMode) || {}) };
     if (zoneId && mongoose.Types.ObjectId.isValid(zoneId)) sellerFilter.zoneId = new mongoose.Types.ObjectId(zoneId);
+    await limitSellersToPincode(sellerFilter, query.pincode, fulfilmentMode);
     const sellers = await Seller.find(sellerFilter)
         .select('sellerName profileImage rating isAcceptingOrders estimatedDeliveryTime estimatedDeliveryTimeMinutes zoneId')
         .lean();
@@ -392,7 +394,7 @@ export async function searchNearbyStores(query = {}) {
                 distanceField: 'distanceMeters',
                 maxDistance: radiusKm * 1000,
                 spherical: true,
-                query: { status: 'approved' },
+                query: await limitSellersToPincode({ status: 'approved' }, query.pincode, parseFulfilmentMode(query.fulfilmentMode)),
             },
         },
         { $limit: limit },

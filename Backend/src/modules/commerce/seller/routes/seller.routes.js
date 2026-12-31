@@ -304,6 +304,9 @@ router.get('/orders', authMiddleware, requireSeller, orderController.listOrdersS
 router.get('/returns', authMiddleware, requireSeller, listReturnsSellerController);
 router.get('/orders/:orderId', authMiddleware, requireSeller, orderController.getOrderByIdSellerController);
 router.patch('/orders/:orderId/status', authMiddleware, requireSeller, orderController.updateOrderStatusSellerController);
+// Many orders at once: labels in one PDF, orders in one Excel file.
+router.post('/orders/labels/pdf', authMiddleware, requireSeller, orderController.bulkLabelsPdfSellerController);
+router.post('/orders/export', authMiddleware, requireSeller, orderController.exportOrdersSellerController);
 router.post('/orders/:orderId/shipment', authMiddleware, requireSeller, orderController.createOrderShipmentSellerController);
 router.post('/orders/:orderId/shipment/label', authMiddleware, requireSeller, orderController.shipmentLabelSellerController);
 router.get('/orders/:orderId/shipment/label/pdf', authMiddleware, requireSeller, orderController.getParcelLabelPdfSellerController);

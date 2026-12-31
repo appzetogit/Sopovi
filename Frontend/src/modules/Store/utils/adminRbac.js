@@ -48,6 +48,7 @@ const PATH_PREFIX_TO_SECTION = [
   { prefix: "/sellers/bulk-import", section: "seller_onboarding" },
   { prefix: "/sellers", section: "seller_management" },
   { prefix: "/zone-setup", section: "seller_management" },
+  { prefix: "/pincodes", section: "seller_management" },
   // Payouts and refunds.
   { prefix: "/seller-withdraws", section: "payouts" },
   { prefix: "/reseller-payouts", section: "payouts" },

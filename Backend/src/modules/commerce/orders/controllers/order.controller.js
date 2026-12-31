@@ -312,8 +312,8 @@ export async function confirmPickupDeliveryController(req, res, next) {
     try {
         const deliveryPartnerId = req.user?.userId;
         const orderId = req.params.orderId;
-        const { billImageUrl } = req.body;
-        const order = await orderService.confirmPickupDelivery(orderId, deliveryPartnerId, billImageUrl);
+        const { billImageUrl, otp } = req.body;
+        const order = await orderService.confirmPickupDelivery(orderId, deliveryPartnerId, billImageUrl, otp);
         return sendResponse(res, 200, 'Pickup confirmed', { order });
     } catch (err) {
         next(err);
@@ -630,6 +630,41 @@ const parcelLabelPdf = (sellerOf) => async (req, res, next) => {
 };
 export const getParcelLabelPdfSellerController = parcelLabelPdf((req) => String(req.user?.userId));
 export const getParcelLabelPdfAdminController = parcelLabelPdf(() => null);
+
+/** Many labels in one PDF. What could not be printed is named in the X-Label-* headers. */
+const bulkLabelsPdf = (sellerOf) => async (req, res, next) => {
+    try {
+        const { bulkLabelsPdf: build } = await import('../services/orderBulk.service.js');
+        const { pdf, printed, skipped } = await build(req.body, sellerOf(req));
+        res.setHeader('X-Label-Count', printed);
+        res.setHeader('X-Label-Skipped', skipped.map((s) => `${s.orderNumber}:${s.reason}`).join(','));
+        res.setHeader('Access-Control-Expose-Headers', 'X-Label-Count, X-Label-Skipped');
+        return sendPdf(req, res, pdf, `labels-${printed}.pdf`);
+    } catch (err) {
+        next(err);
+    }
+};
+export const bulkLabelsPdfSellerController = bulkLabelsPdf((req) => String(req.user?.userId));
+export const bulkLabelsPdfAdminController = bulkLabelsPdf(() => null);
+
+/** Chosen orders, or a date range, as an Excel file. */
+const exportOrders = (sellerOf) => async (req, res, next) => {
+    try {
+        const { exportOrdersExcel } = await import('../services/orderBulk.service.js');
+        const { file, count, truncated } = await exportOrdersExcel(req.body, sellerOf(req));
+        res.setHeader('X-Order-Count', count);
+        res.setHeader('X-Order-Truncated', truncated ? '1' : '0');
+        res.setHeader('Access-Control-Expose-Headers', 'X-Order-Count, X-Order-Truncated');
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition', 'attachment; filename="orders.xlsx"');
+        res.setHeader('Cache-Control', 'private, no-store');
+        return res.status(200).end(file);
+    } catch (err) {
+        next(err);
+    }
+};
+export const exportOrdersSellerController = exportOrders((req) => String(req.user?.userId));
+export const exportOrdersAdminController = exportOrders(() => null);
 
 // ----- Admin: the same invoice on any order -----
 export async function getInvoiceAdminController(req, res, next) {

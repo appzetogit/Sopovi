@@ -28,6 +28,8 @@ export const PickupActionModal = ({
   const [isUploadingBill, setIsUploadingBill] = useState(false);
   const [billImageUploaded, setBillImageUploaded] = useState(false);
   const [billImageUrl, setBillImageUrl] = useState(null);
+  const [pickupCode, setPickupCode] = useState('');
+  const [codeAsked, setCodeAsked] = useState(false); // the server asked for it
   const cameraInputRef = useRef(null);
 
   if (!order) return null;
@@ -71,6 +73,20 @@ export const PickupActionModal = ({
   }
 
   const isAtPickup = status === 'REACHED_PICKUP';
+  const needsCode = order.pickupOtpRequired === true || codeAsked;
+  const readyToPickUp = billImageUploaded && (!needsCode || pickupCode.length === 4);
+
+  const handlePickedUp = async () => {
+    try {
+      await onPickedUp(billImageUrl, needsCode ? pickupCode : undefined);
+    } catch (err) {
+      if (String(err?.response?.data?.data?.code || '').startsWith('PICKUP_OTP_')) {
+        setCodeAsked(true);
+        setPickupCode('');
+      }
+      throw err;
+    }
+  };
   const sellerName =
     order.sellerName ||
     order.seller_name ||
@@ -293,16 +309,32 @@ export const PickupActionModal = ({
                  />
               </div>
 
+              {needsCode && (
+                <label className="block text-center text-sm font-bold text-gray-900">
+                  Pickup code from the store
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    maxLength={4}
+                    value={pickupCode}
+                    onChange={(e) => setPickupCode(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    placeholder="0000"
+                    className="mt-2 w-full rounded-2xl border-2 border-gray-200 py-3 text-center font-mono text-2xl font-black tracking-[0.5em] text-gray-950 placeholder:text-gray-300 focus:border-emerald-600 focus:outline-none"
+                  />
+                </label>
+              )}
+
               <div>
-                <p className={`text-center text-[10px] font-black uppercase tracking-[0.2em] mb-4 ${billImageUploaded ? 'text-emerald-600' : 'text-gray-400'}`}>
-                  {billImageUploaded ? "Order Ready - Swipe to pick up" : "Capture bill to unlock pickup"}
+                <p className={`text-center text-[10px] font-black uppercase tracking-[0.2em] mb-4 ${readyToPickUp ? 'text-emerald-600' : 'text-gray-500'}`}>
+                  {readyToPickUp ? "Order Ready - Swipe to pick up" : billImageUploaded ? "Enter the pickup code" : "Capture bill to unlock pickup"}
                 </p>
                 <ActionSlider 
                   key="action-pickup"
                   label="Slide to Pick Up" 
                   successLabel="Picked Up!"
-                  disabled={!billImageUploaded}
-                  onConfirm={() => onPickedUp(billImageUrl)}
+                  disabled={!readyToPickUp}
+                  onConfirm={handlePickedUp}
                   color="bg-orange-500"
                 />
               </div>

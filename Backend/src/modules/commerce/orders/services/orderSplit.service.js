@@ -1,3 +1,5 @@
+import { assertCodAllowed, assertPincodeServed, serviceNotes } from '../../shared/pincodeRules.js';
+import { readDeliveryPreference } from './deliveryPreference.js';
 import mongoose from 'mongoose';
 import { Checkout } from '../models/checkout.model.js';
 import { Order } from '../models/order.model.js';
@@ -31,7 +33,7 @@ import {
     verifyPaymentSignature,
 } from '../helpers/razorpay.helper.js';
 import { assertOnlineOfferUnchanged, quoteOnlineOffer } from './onlineOffer.js';
-import { cashOnDeliveryEnabled, onlinePaymentsEnabled } from '../../../../core/payments/paymentSwitches.js';
+import { onlinePaymentsEnabled } from '../../../../core/payments/paymentSwitches.js';
 import { UserCart } from '../../user/models/userCart.model.js';
 import { claimFirstOrder, releaseFirstOrderClaim, recordPaymentFingerprint } from './firstOrderGuard.service.js';
 
@@ -214,6 +216,7 @@ export async function calculateCheckoutPricing(userId, dto = {}) {
     const sum = (key) => round2(childPricings.reduce((acc, c) => acc + (Number(c.pricing[key]) || 0), 0));
     return {
         fulfilmentMode,
+        ...(await serviceNotes({ userId, pincode: deliveryAddress.zipCode, fulfilmentMode, sellerIds: stores.map((s) => s.sellerId) })),
         ...(fulfilmentMode === 'standard' ? { addressIssue: await courierAddressIssue(deliveryAddress, { userId }) } : {}),
         subtotal: sum('subtotal'),
         tax: sum('tax'),
@@ -272,15 +275,20 @@ export async function createSplitCheckout(userId, dto = {}) {
     if (paymentMethod === 'razorpay' && (!(await onlinePaymentsEnabled()) || !isRazorpayConfigured())) {
         throw new ValidationError('Online payment is not available right now. Please choose Cash on Delivery.');
     }
-    if (paymentMethod === 'cash' && !(await cashOnDeliveryEnabled())) {
-        throw new ValidationError('Cash on Delivery is not available right now. Please pay online.');
-    }
 
-    // Before coins, stock and payment: an order no courier can carry is refused here.
+    // Before coins, stock and payment: an order nobody may or can deliver is refused here.
+    const storeIds = (Array.isArray(dto.items) ? dto.items : []).map((i) => i.sellerId || i.seller?._id || i.seller || '');
+    await assertPincodeServed({
+        pincode: deliveryAddress.zipCode,
+        fulfilmentMode: dto.fulfilmentMode === 'standard' ? 'standard' : 'quick',
+        sellerIds: [...new Set(storeIds.map(String))],
+    });
+    await assertCodAllowed({ paymentMethod, userId, pincode: deliveryAddress.zipCode });
+    const deliveryPreference = dto.fulfilmentMode === 'standard' ? readDeliveryPreference(dto.deliveryPreference) : undefined;
     if (dto.fulfilmentMode === 'standard') {
         await assertCourierAddress(deliveryAddress, { phone: dto.customerPhone, userId });
         await assertCourierDelivers({
-            sellerIds: (Array.isArray(dto.items) ? dto.items : []).map((i) => i.sellerId || i.seller?._id || i.seller || ''),
+            sellerIds: storeIds,
             pincode: String(deliveryAddress.zipCode).trim(),
             cod: paymentMethod === 'cash',
         });
@@ -359,6 +367,7 @@ export async function createSplitCheckout(userId, dto = {}) {
                     deliveryMode: quote.fulfilmentMode === 'quick' ? 'quick' : 'basic',
                     scheduledAt: dto.scheduledAt,
                     note: dto.note,
+                    deliveryPreference,
                     resellerRef: dto.resellerRef,
                     deviceId: dto.deviceId,
                     ...recipient,

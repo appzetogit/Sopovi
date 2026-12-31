@@ -67,6 +67,7 @@ const adminSidebarMenuTemplate = [
         path: "/zone-setup",
         icon: "MapPin",
       },
+      { type: "link", label: "Pincodes", panels: BOTH, path: "/pincodes", icon: "MapPin" },
       {
         type: "expandable",
         label: "Sellers",

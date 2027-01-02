@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { BarChart3, Calendar, ChevronDown, FileSpreadsheet, Loader2 } from "lucide-react"
 import { toast } from "sonner"
+import { QUICK_IN_ADMIN } from "@store/components/admin/useAdminPanel"
 
 const iso = (d) => d.toISOString().slice(0, 10)
 
@@ -97,7 +98,7 @@ export function ReportFilters({ value, onApply, showMode = true, showRange = tru
             </div>
           </>
         )}
-        {showMode && (
+        {showMode && QUICK_IN_ADMIN && (
           <div className="relative flex-1 min-w-0">
             <select
               aria-label="Fulfilment mode"

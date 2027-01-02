@@ -1,3 +1,5 @@
+import { ADMIN_CHANNELS, DEFAULT_ADMIN_PANEL } from "@store/components/admin/useAdminPanel"
+
 const BOTH = ["quick", "shop"]
 const QUICK = ["quick"]
 const SHOP = ["shop"]
@@ -63,7 +65,7 @@ const adminSidebarMenuTemplate = [
       {
         type: "link",
         label: "Zone Setup",
-        panels: QUICK,
+        panels: BOTH, // every store needs a zone, Shop stores too
         path: "/zone-setup",
         icon: "MapPin",
       },
@@ -198,7 +200,7 @@ const adminSidebarMenuTemplate = [
     label: "HELP & SUPPORT",
     items: [
       { type: "link", label: "User Feedback", path: "/contact-messages", icon: "Mail" },
-      { type: "link", label: "Safety Emergency Reports", panels: QUICK, path: "/safety-emergency-reports", icon: "AlertTriangle" },
+      { type: "link", label: "Safety Emergency Reports", panels: BOTH, path: "/safety-emergency-reports", icon: "AlertTriangle" },
     ],
   },
   {
@@ -238,6 +240,8 @@ const adminSidebarMenuTemplate = [
     type: "section",
     label: "TRANSACTION MANAGEMENT",
     items: [
+      // The Quick panel has this one under Delivery Management.
+      { type: "link", label: "Delivery & Platform Fee", panels: SHOP, path: "/fee-settings", icon: "DollarSign" },
       { type: "link", label: "Seller Withdraws", path: "/seller-withdraws", icon: "CreditCard" },
       { type: "link", label: "Payment Reconciliation", path: "/payments/reconciliation", icon: "Scale" },
     ],
@@ -308,7 +312,7 @@ const isInPanel = (entry, panel, inherited = BOTH) => (entry.panels || inherited
 const withBase = (path, base) => (typeof path === "string" ? `${base}${path}` : path)
 
 /** The sidebar for one panel, with every path made absolute under /admin/<panel>. */
-export function getAdminSidebarMenu(panel = "quick") {
+export function getAdminSidebarMenu(panel = DEFAULT_ADMIN_PANEL) {
   const base = `/admin/${panel}`
   const mapItem = (item, inherited) => {
     if (!isInPanel(item, panel, inherited)) return null
@@ -329,5 +333,27 @@ export function getAdminSidebarMenu(panel = "quick") {
   return adminSidebarMenuTemplate.map((entry) => mapItem(entry, BOTH)).filter(Boolean)
 }
 
-/** Every entry across both panels (for label lookups that must not depend on the panel). */
-export const adminSidebarMenu = [...getAdminSidebarMenu("quick"), ...getAdminSidebarMenu("shop")]
+/** Every entry across the panels in use (for label lookups that must not depend on the panel). */
+export const adminSidebarMenu = ADMIN_CHANNELS.flatMap((panel) => getAdminSidebarMenu(panel))
+
+const menuSubPaths = (panel) => {
+  const walk = (entries) =>
+    entries.flatMap((e) => [e.path, ...walk(e.items || []), ...(e.subItems || []).map((s) => s.path)])
+  return walk(getAdminSidebarMenu(panel))
+    .filter((path) => typeof path === "string")
+    .map((path) => path.replace(`/admin/${panel}`, ""))
+    .filter(Boolean)
+}
+const SHOP_PATHS = new Set(menuSubPaths("shop"))
+// Quick menu entries Shop does not have, and the rider pages no menu lists.
+const QUICK_ONLY_PATHS = [
+  ...menuSubPaths("quick").filter((path) => !SHOP_PATHS.has(path)),
+  "/zone-setup/delivery-boy-view",
+  "/delivery-boy-commission",
+  "/delivery-cash-limit",
+  "/disbursement-report/deliverymen",
+]
+
+/** A page (path inside the panel) that only Quick uses. */
+export const isQuickOnlyPath = (subPath) =>
+  QUICK_ONLY_PATHS.some((path) => subPath === path || subPath.startsWith(`${path}/`))

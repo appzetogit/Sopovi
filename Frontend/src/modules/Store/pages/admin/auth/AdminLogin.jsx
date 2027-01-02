@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react"
 import { useNavigate, useLocation } from "react-router-dom"
 import { motion, useReducedMotion } from "framer-motion"
 import { adminAPI } from "@store/api"
+import { DEFAULT_ADMIN_PANEL } from "@store/components/admin/useAdminPanel"
 import { setAuthData } from "@store/utils/auth"
 import {
   loadBusinessSettings,
@@ -153,10 +154,10 @@ export default function AdminLogin() {
     }
     setAuthData("admin", accessToken, adminUser, refreshToken)
     if (adminUser.mustChangePassword) {
-      navigate("/admin/quick/security?changePassword=1", { replace: true })
+      navigate(`/admin/${DEFAULT_ADMIN_PANEL}/security?changePassword=1`, { replace: true })
       return
     }
-    navigate("/admin/quick", { replace: true })
+    navigate(`/admin/${DEFAULT_ADMIN_PANEL}`, { replace: true })
   }
 
   const handleTwoFactor = async (e) => {

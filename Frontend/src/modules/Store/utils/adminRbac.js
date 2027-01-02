@@ -1,4 +1,5 @@
 import { getCurrentUser } from "@store/utils/auth";
+import { ADMIN_PANELS, DEFAULT_ADMIN_PANEL, QUICK_IN_ADMIN } from "@store/components/admin/useAdminPanel";
 
 // Mirrors Backend/src/constants/permissions.js.
 export const ADMIN_ACTIONS = ["view", "create", "edit", "verify", "approve", "delete", "export"];
@@ -187,8 +188,8 @@ export function canCurrentAdminAction(action = "view", pathname = "") {
   return canAdminAccess(adminUser, section, action);
 }
 
-export function findFirstAllowedAdminPath(adminUser, panel = "quick") {
-  const base = `/admin/${panel === "shop" ? "shop" : "quick"}`;
+export function findFirstAllowedAdminPath(adminUser, panel = DEFAULT_ADMIN_PANEL) {
+  const base = `/admin/${ADMIN_PANELS[panel] ? panel : DEFAULT_ADMIN_PANEL}`;
   const sectionHomePath = {
     dashboard: `${base}`,
     point_of_sale: `${base}/point-of-sale`,
@@ -218,6 +219,8 @@ export function findFirstAllowedAdminPath(adminUser, panel = "quick") {
   }
 
   for (const section of ADMIN_PERMISSION_SECTIONS) {
+    // These two sections open on Quick-only pages.
+    if (!QUICK_IN_ADMIN && ["point_of_sale", "delivery_management"].includes(section)) continue;
     if (canAdminAccess(adminUser, section, "view")) {
       return sectionHomePath[section] || `${base}/profile`;
     }

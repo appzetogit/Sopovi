@@ -3,12 +3,12 @@ import { Link } from "react-router-dom"
 import { Loader2, MapPin, Pencil, Plus, Search, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 import { adminAPI } from "@store/api"
-import { useAdminBase } from "@store/components/admin/useAdminPanel"
+import { QUICK_IN_ADMIN, useAdminBase } from "@store/components/admin/useAdminPanel"
 import { canCurrentAdminAction } from "@store/utils/adminRbac"
 
 const PAGE_SIZE = 50
 const SWITCHES = [
-  ["quick", "Quick"],
+  ...(QUICK_IN_ADMIN ? [["quick", "Quick"]] : []),
   ["shop", "Shop"],
   ["cod", "Cash on Delivery"],
 ]
@@ -104,7 +104,7 @@ export default function Pincodes() {
           <h1 className="flex items-center gap-2 text-xl font-semibold text-slate-900">
             <MapPin className="h-5 w-5 text-slate-600" aria-hidden="true" /> Pincodes
           </h1>
-          <p className="text-sm text-slate-600">Choose what runs at each pincode: Quick, Shop, Cash on Delivery and which stores deliver.</p>
+          <p className="text-sm text-slate-600">Choose what runs at each pincode: {QUICK_IN_ADMIN ? "Quick, " : ""}Shop, Cash on Delivery and which stores deliver.</p>
         </div>
         {canCreate ? (
           <button type="button" onClick={() => setEditing({})} className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">
@@ -119,7 +119,7 @@ export default function Pincodes() {
           <option value="allowed">Can order (open)</option>
           <option value="blocked">Cannot order (closed)</option>
         </select>
-        <span className="text-slate-600">Quick also needs a zone on the map; a pincode here does not make one.</span>
+        {QUICK_IN_ADMIN ? <span className="text-slate-600">Quick also needs a zone on the map; a pincode here does not make one.</span> : null}
       </div>
 
       <form
@@ -132,7 +132,7 @@ export default function Pincodes() {
         </div>
         <select className={field} aria-label="Show" value={query.off} onChange={(e) => setQuery((q) => ({ ...q, off: e.target.value, page: 1 }))}>
           <option value="">All</option>
-          <option value="quick">Quick is off</option>
+          {QUICK_IN_ADMIN ? <option value="quick">Quick is off</option> : null}
           <option value="shop">Shop is off</option>
           <option value="cod">Cash on Delivery is off</option>
         </select>
@@ -143,7 +143,7 @@ export default function Pincodes() {
         <table className="min-w-full text-sm">
           <thead className="bg-slate-50 text-left text-xs uppercase text-slate-600">
             <tr>
-              {["Pincode", "Quick", "Shop", "Cash on Delivery", "Stores that deliver", "Quick zone", ""].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}
+              {["Pincode", ...SWITCHES.map(([, name]) => name), "Stores that deliver", "Zone", ""].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -225,6 +225,8 @@ function PincodeForm({ row, onClose, onSaved }) {
     }
     setSaving(true)
     const { pincodes, ...rest } = form
+    // Not on screen, so leave the saved Quick choice as it is.
+    if (!QUICK_IN_ADMIN) delete rest.quick
     const body = { ...rest, sellerIds: some ? chosen.map((s) => s._id) : [] }
     try {
       if (row) {

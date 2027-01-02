@@ -1,5 +1,6 @@
 import { Navigate } from "react-router-dom"
 import { isModuleAuthenticated } from "@store/utils/auth"
+import { DEFAULT_ADMIN_PANEL } from "@store/components/admin/useAdminPanel"
 
 /**
  * AuthRedirect Component
@@ -12,7 +13,7 @@ export default function AuthRedirect({ children, module, redirectTo = null }) {
     user: "/food",
     seller: "/seller",
     delivery: "/food/delivery",
-    admin: "/admin/quick",
+    admin: `/admin/${DEFAULT_ADMIN_PANEL}`,
   }
 
   if (isAuthenticated) {

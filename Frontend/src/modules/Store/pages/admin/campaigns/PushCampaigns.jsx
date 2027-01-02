@@ -2,12 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { BarChart3, BellRing, Loader2, Pause, Play, Plus, RefreshCw, Settings2, ShieldCheck, Trash2, XCircle } from "lucide-react"
 import { toast } from "sonner"
 import { adminAPI } from "@store/api"
+import { QUICK_IN_ADMIN } from "@store/components/admin/useAdminPanel"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@store/components/ui/dialog"
 
 const AUDIENCES = [
   { value: "all_customers", label: "All customers" },
   { value: "zone", label: "Customers in zone(s)" },
-  { value: "channel", label: "Ordered in Quick / Shop recently" },
+  { value: "channel", label: QUICK_IN_ADMIN ? "Ordered in Quick / Shop recently" : "Ordered in Shop recently" },
   { value: "inactive", label: "Inactive for N days" },
   { value: "never_ordered", label: "Never ordered" },
   { value: "coin_balance", label: "Coin balance at least X" },
@@ -52,7 +53,7 @@ const blankForm = () => ({
   title: "",
   message: "",
   imageUrl: "",
-  audience: { type: "all_customers", zoneIds: [], channel: "quick", days: 30, minCoins: 100 },
+  audience: { type: "all_customers", zoneIds: [], channel: QUICK_IN_ADMIN ? "quick" : "shop", days: 30, minCoins: 100 },
   deepLink: { type: "none", value: "" },
   schedule: { type: "now", sendAt: "", frequency: "daily", timeOfDay: "10:00", daysOfWeek: [], startsAt: "", endsAt: "" },
 })
@@ -242,7 +243,7 @@ function Builder({ open, onClose, editing, zones, onSaved }) {
           <section className="space-y-3 rounded-xl border border-slate-200 p-4">
             <h3 className="font-semibold text-slate-900">Audience</h3>
             <select className={inputCls} value={a.type} onChange={(e) => set("audience.type", e.target.value)}>
-              {AUDIENCES.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              {AUDIENCES.filter((o) => QUICK_IN_ADMIN || o.value !== "riders" || a.type === "riders").map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
             {a.type === "zone" && (
               <div className="flex flex-wrap gap-2">
@@ -262,9 +263,9 @@ function Builder({ open, onClose, editing, zones, onSaved }) {
             )}
             {a.type === "channel" && (
               <select className={inputCls} value={a.channel} onChange={(e) => set("audience.channel", e.target.value)}>
-                <option value="quick">Ordered in Quick</option>
+                {(QUICK_IN_ADMIN || a.channel === "quick") && <option value="quick">Ordered in Quick</option>}
                 <option value="shop">Ordered in Shop</option>
-                <option value="any">Ordered in either</option>
+                {(QUICK_IN_ADMIN || a.channel === "any") && <option value="any">Ordered in either</option>}
               </select>
             )}
             {(a.type === "channel" || a.type === "inactive") && (

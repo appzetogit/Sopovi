@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useState } from "react";
 import { Routes, Route, Navigate, Outlet, useLocation, useParams } from "react-router-dom";
-import { ADMIN_PANELS, DEFAULT_ADMIN_PANEL, useAdminBase } from "./useAdminPanel";
+import { ADMIN_PANELS, DEFAULT_ADMIN_PANEL, QUICK_IN_ADMIN, getAdminSubPath, useAdminBase } from "./useAdminPanel";
+import { isQuickOnlyPath } from "@store/utils/adminSidebarMenu";
 import ProtectedRoute from "./ProtectedRoute";
 import AuthRedirect from "@store/components/AuthRedirect";
 import AdminLayout from "./AdminLayout";
@@ -171,9 +172,17 @@ function PanelRedirect({ to = "" }) {
   return <Navigate to={`${base}${to}`} replace />;
 }
 
-/** Only /admin/quick and /admin/shop are panels; anything else goes to the quick dashboard. */
+/**
+ * Only the panels in ADMIN_PANELS open; anything else goes to the default dashboard.
+ * While Quick is off, its links open the same page in Shop, and rider-only pages
+ * go to the dashboard.
+ */
 function AdminPanelGate() {
   const { panel } = useParams();
+  const { pathname, search } = useLocation();
+  const subPath = getAdminSubPath(pathname);
+  if (!QUICK_IN_ADMIN && isQuickOnlyPath(subPath)) return <Navigate to={`/admin/${DEFAULT_ADMIN_PANEL}`} replace />;
+  if (panel === "quick" && !QUICK_IN_ADMIN) return <Navigate to={`/admin/${DEFAULT_ADMIN_PANEL}${subPath}${search}`} replace />;
   if (!ADMIN_PANELS[panel]) return <Navigate to={`/admin/${DEFAULT_ADMIN_PANEL}`} replace />;
   return <Outlet />;
 }
@@ -240,7 +249,7 @@ function UnregisteredSellersRouteGuard() {
 }
 
 /**
- * Sends the old /admin/food/* and /admin/store/* addresses to /admin/quick/*.
+ * Sends the old /admin/food/* and /admin/store/* addresses to the default panel.
  *
  * A redirect rather than a second copy of the route table: duplicating ~170
  * routes to keep two spellings alive would mean every future change had to be

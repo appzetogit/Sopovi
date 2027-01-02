@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { Download, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { adminAPI } from "@/services/api"
+import { QUICK_IN_ADMIN } from "@store/components/admin/useAdminPanel"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@store/components/ui/dialog"
 import { getCurrentUser } from "@store/utils/auth"
 import { canAdminAccess } from "@store/utils/adminRbac"
@@ -40,7 +41,7 @@ const saveFile = (blob, name) => {
 export default function DayInvoicesDialog({ isOpen, onOpenChange }) {
   const canGenerate = canAdminAccess(getCurrentUser("admin"), "order_management", "edit")
   const [date, setDate] = useState(todayIST)
-  const [mode, setMode] = useState("")
+  const [mode, setMode] = useState(QUICK_IN_ADMIN ? "" : "standard")
   const [includeMissing, setIncludeMissing] = useState(true)
   const [summary, setSummary] = useState(null)
   const [error, setError] = useState("")
@@ -123,8 +124,8 @@ export default function DayInvoicesDialog({ isOpen, onOpenChange }) {
           <label className="text-sm font-medium text-slate-700 space-y-1">
             <span>Orders</span>
             <select value={mode} disabled={busy} onChange={(e) => setMode(e.target.value)} className={field}>
-              <option value="">Quick + Shop</option>
-              <option value="quick">Quick only</option>
+              {QUICK_IN_ADMIN && <option value="">Quick + Shop</option>}
+              {QUICK_IN_ADMIN && <option value="quick">Quick only</option>}
               <option value="standard">Shop only</option>
             </select>
           </label>

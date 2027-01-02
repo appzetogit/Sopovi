@@ -1,6 +1,7 @@
 import { motion, useReducedMotion } from "framer-motion"
 import { Store, Zap, Truck, Coins } from "lucide-react"
 import { useCompanyName } from "@store/hooks/useCompanyName"
+import { QUICK_IN_ADMIN } from "../useAdminPanel"
 import MarketplaceArt from "./MarketplaceArt"
 
 /**
@@ -32,7 +33,7 @@ export default function AdminAuthHero({ themeColor, logoUrl }) {
 
   const pillars = [
     { icon: Store, label: "Multi-vendor", detail: "sellers, stock, payouts" },
-    { icon: Zap, label: "Quick", detail: "rider, in minutes" },
+    ...(QUICK_IN_ADMIN ? [{ icon: Zap, label: "Quick", detail: "rider, in minutes" }] : []),
     { icon: Truck, label: "Shipped", detail: "courier, tracked" },
     { icon: Coins, label: "Rewards", detail: "coins, spin, offers" },
   ]
@@ -95,7 +96,7 @@ export default function AdminAuthHero({ themeColor, logoUrl }) {
               </span>
             </h1>
             <p className="mt-3 max-w-sm text-sm leading-relaxed text-white/55">
-              Sellers, catalogue, orders, riders and couriers, payments and
+              Sellers, catalogue, orders, {QUICK_IN_ADMIN ? "riders and couriers" : "couriers"}, payments and
               rewards: one console for the whole platform.
             </p>
           </motion.div>

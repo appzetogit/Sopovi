@@ -1,3 +1,5 @@
+import { QUICK_IN_ADMIN } from "../useAdminPanel"
+
 /**
  * The platform in one picture: many stores feed one marketplace, which goes
  * out two ways, a rider for quick orders and a courier for shipped ones.
@@ -10,7 +12,7 @@ export default function MarketplaceArt({ accent = "#16a34a", className = "" }) {
   const dim = "rgba(255,255,255,0.4)"
 
   return (
-    <svg viewBox="0 0 360 250" className={className} role="img" aria-label="Stores feeding one marketplace, delivered by rider or courier">
+    <svg viewBox="0 0 360 250" className={className} role="img" aria-label={`Stores feeding one marketplace, delivered by ${QUICK_IN_ADMIN ? "rider or courier" : "courier"}`}>
       {/* Stores */}
       {[0, 1, 2].map((i) => (
         <g key={i} transform={`translate(${24 + i * 112} 14)`}>
@@ -34,9 +36,10 @@ export default function MarketplaceArt({ accent = "#16a34a", className = "" }) {
       </g>
 
       {/* Hub to the two lanes */}
-      <path d="M180 146 C180 170 88 164 88 186 M180 146 C180 170 272 164 272 186" fill="none" stroke={line} strokeWidth="1.5" />
+      <path d={QUICK_IN_ADMIN ? "M180 146 C180 170 88 164 88 186 M180 146 C180 170 272 164 272 186" : "M180 146 V186"} fill="none" stroke={line} strokeWidth="1.5" />
 
       {/* Quick lane */}
+      {QUICK_IN_ADMIN && (
       <g transform="translate(24 186)">
         <rect width="128" height="52" rx="12" fill={card} stroke={edge} />
         <circle cx="26" cy="26" r="15" fill={accent} opacity="0.2" />
@@ -44,9 +47,10 @@ export default function MarketplaceArt({ accent = "#16a34a", className = "" }) {
         <text x="48" y="23" fill={text} fontSize="10" fontWeight="700" fontFamily="inherit">Quick</text>
         <text x="48" y="36" fill={dim} fontSize="8" fontFamily="inherit">rider · minutes</text>
       </g>
+      )}
 
       {/* Shipped lane */}
-      <g transform="translate(208 186)">
+      <g transform={QUICK_IN_ADMIN ? "translate(208 186)" : "translate(116 186)"}>
         <rect width="128" height="52" rx="12" fill={card} stroke={edge} />
         <circle cx="26" cy="26" r="15" fill="rgba(255,255,255,0.1)" />
         <path d="M18 22 l8 -4 l8 4 v9 l-8 4 l-8 -4 z M18 22 l8 4 l8 -4 M26 26 v9" fill="none" stroke="#fff" strokeOpacity="0.8" strokeWidth="1.6" strokeLinejoin="round" />

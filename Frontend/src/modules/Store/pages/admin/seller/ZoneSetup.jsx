@@ -3,7 +3,7 @@ import { useState, useEffect } from "react"
 import { useNavigate } from "react-router-dom"
 import { MapPin, Plus, Search, Edit, Trash2, Eye, Map, Bike } from "lucide-react"
 import { adminAPI } from "@store/api"
-import { useAdminBase } from "@store/components/admin/useAdminPanel"
+import { QUICK_IN_ADMIN, useAdminBase } from "@store/components/admin/useAdminPanel"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
 const debugError = (...args) => {}
@@ -71,13 +71,13 @@ export default function ZoneSetup() {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <button
+            {QUICK_IN_ADMIN && <button
               onClick={() => navigate(`${adminBase}/zone-setup/delivery-boy-view`)}
               className="flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors"
             >
               <Bike className="w-5 h-5" />
               <span>Delivery Boy View</span>
-            </button>
+            </button>}
             <button
               onClick={() => navigate(`${adminBase}/zone-setup/map`)}
               className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"

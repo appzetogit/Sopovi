@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { adminAPI, supportAPI } from "@store/api";
-import { useAdminBase } from "@store/components/admin/useAdminPanel";
+import { QUICK_IN_ADMIN, useAdminBase } from "@store/components/admin/useAdminPanel";
 
 const STORAGE_KEY = "admin_notifications_dismissed_v1";
 const UPDATE_EVENT = "adminNotificationsUpdated";
@@ -211,10 +211,10 @@ export default function useAdminNotifications(options = {}) {
         fssaiExpiredRes,
       ] = await Promise.all([
         adminAPI.getPendingSellers(),
-        adminAPI.getDeliveryPartnerJoinRequests({ page: 1, limit: 50 }),
+        QUICK_IN_ADMIN ? adminAPI.getDeliveryPartnerJoinRequests({ page: 1, limit: 50 }) : null,
         adminAPI.getPendingProductApprovals({ page: 1, limit: 50 }),
         supportAPI.getSupportTicketsAdmin({ page: 1, limit: 50, source: "all" }),
-        adminAPI.getDeliverySupportTickets({ page: 1, limit: 50 }),
+        QUICK_IN_ADMIN ? adminAPI.getDeliverySupportTickets({ page: 1, limit: 50 }) : null,
         adminAPI.getExpiredFssaiNotifications(),
       ]);
 

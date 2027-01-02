@@ -2,6 +2,7 @@ import { useState, useEffect } from "react"
 import { Save, Loader2, DollarSign, Plus, Trash2, Edit, Check, X } from "lucide-react"
 import { Button } from "@store/components/ui/button"
 import { adminAPI } from "@store/api"
+import { QUICK_IN_ADMIN } from "@store/components/admin/useAdminPanel"
 import { toast } from "sonner"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
@@ -647,6 +648,7 @@ export default function FeeSettings() {
                 </div>
 
                 {/* Quick Delivery Fee */}
+                {QUICK_IN_ADMIN && (
                 <div className="space-y-2">
                   <label className="block text-sm font-semibold text-slate-700">
                     Quick Delivery Extra (₹)
@@ -664,6 +666,7 @@ export default function FeeSettings() {
                     Extra amount added on top of delivery fee when user selects Quick Mode
                   </p>
                 </div>
+                )}
 
                 {/* GST Rate */}
                 <div className="space-y-2">

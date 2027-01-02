@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { adminAPI } from "@store/api"
+import { ADMIN_CHANNELS } from "@store/components/admin/useAdminPanel"
 import { toast } from "sonner"
 
 /**
@@ -39,7 +40,7 @@ export function ChannelStatusBadge({ channel, status }) {
 export function ChannelStatusBadges({ seller }) {
   return (
     <div className="flex flex-col gap-1">
-      {CHANNEL_KEYS.map((c) => (
+      {ADMIN_CHANNELS.map((c) => (
         <ChannelStatusBadge key={c} channel={c} status={getChannelInfo(seller, c).status} />
       ))}
     </div>
@@ -62,7 +63,7 @@ export function SellerChannelsPanel({ seller, onUpdated, only }) {
   const [rejecting, setRejecting] = useState(null)
   const [reason, setReason] = useState("")
   const sellerId = seller?._id || seller?.id
-  const keys = only ? [only] : CHANNEL_KEYS
+  const keys = only ? [only] : ADMIN_CHANNELS
 
   const act = async (channel, action) => {
     if (!sellerId) return

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
 import { AlertTriangle, Copy, Loader2, Truck } from "lucide-react"
 import { adminAPI } from "@store/api"
+import { QUICK_IN_ADMIN } from "@store/components/admin/useAdminPanel"
 import { getCurrentUser } from "@store/utils/auth"
 import { isSuperAdmin } from "@store/utils/adminRbac"
 import { API_BASE_URL } from "@store/api/config"
@@ -178,8 +179,10 @@ export default function CourierSettings() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Courier Settings</h1>
           <p className="text-sm text-slate-500">
-            Shop parcels now go with: <strong>{NAMES[view.active] || view.active}</strong>. Quick orders go with:{" "}
-            <strong>{view.shadowfax.flashActive && !view.forcedMock ? "Shadowfax riders, then your own" : "your own riders"}</strong>.
+            Shop parcels now go with: <strong>{NAMES[view.active] || view.active}</strong>.
+            {QUICK_IN_ADMIN && (
+              <> Quick orders go with: <strong>{view.shadowfax.flashActive && !view.forcedMock ? "Shadowfax riders, then your own" : "your own riders"}</strong>.</>
+            )}
           </p>
         </div>
       </div>
@@ -217,6 +220,7 @@ export default function CourierSettings() {
         {testButton("fx", () => ({ provider: "shadowfax", shadowfax: shadowfaxBody() }))}
       </Card>
 
+      {QUICK_IN_ADMIN && (
       <Card title="Shadowfax riders for Quick orders" note="When on, Shadowfax is asked first. If it refuses or cancels before pickup, the order goes to your own riders.">
         <Toggle label="Use Shadowfax riders" checked={Boolean(fx.flashEnabled)} onChange={(v) => setFx((p) => ({ ...p, flashEnabled: v }))} />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -226,12 +230,13 @@ export default function CourierSettings() {
         </div>
         {testButton("flash", () => ({ provider: "shadowfax", mode: "flash", shadowfax: shadowfaxBody() }))}
       </Card>
+      )}
 
       <Card title="Shadowfax status updates" note="Give Shadowfax these addresses and the same secret. They must send it in the x-shadowfax-secret header.">
         {secretMissing ? <Warning>No secret is set, so updates sent by Shadowfax are refused. Orders still update, but a few minutes late.</Warning> : null}
         <SecretField label="Shared secret" isSet={view.shadowfax.flashWebhookSecretSet} value={fx.flashWebhookSecret || ""} onChange={fxSet("flashWebhookSecret")} hint="Any long random text, at least 20 characters." />
         <CopyRow label="Address for Shop parcels" value={`${API_BASE_URL}/delivery/webhooks/shadowfax-express`} />
-        <CopyRow label="Address for Quick orders" value={`${API_BASE_URL}/delivery/webhooks/shadowfax-flash`} />
+        {QUICK_IN_ADMIN && <CopyRow label="Address for Quick orders" value={`${API_BASE_URL}/delivery/webhooks/shadowfax-flash`} />}
       </Card>
 
       <button type="button" disabled={Boolean(busy)} onClick={save} className={`${buttonCls} bg-indigo-600 text-white`}>

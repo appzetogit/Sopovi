@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useAdminPanel } from "@store/components/admin/useAdminPanel"
+import { QUICK_IN_ADMIN, useAdminPanel } from "@store/components/admin/useAdminPanel"
 import { Card, CardContent, CardHeader, CardTitle } from "@store/components/ui/card"
 import {
   Select,
@@ -242,7 +242,7 @@ export default function AdminHome() {
             <MetricCard
               title="Orders processed"
               value={activeOrdersTotal.toLocaleString("en-IN")}
-              helper="Seller accepted — awaiting rider"
+              helper={panel === "quick" ? "Seller accepted — awaiting rider" : "Seller accepted — awaiting courier"}
               icon={<Activity className="h-5 w-5 text-amber-600" />}
               accent="bg-amber-200/40"
               path={`${base}/orders/processing`}
@@ -295,6 +295,7 @@ export default function AdminHome() {
               accent="bg-orange-200/40"
               path={`${base}/sellers/joining-request`}
             />
+            {QUICK_IN_ADMIN && (<>
             <MetricCard
               title="Total delivery boy"
               value={totalDeliveryBoys.toLocaleString("en-IN")}
@@ -311,6 +312,7 @@ export default function AdminHome() {
               accent="bg-yellow-200/40"
               path={`${base}/delivery-partners/join-request`}
             />
+            </>)}
             <MetricCard
               title="Total products"
               value={totalProducts.toLocaleString("en-IN")}

@@ -9,7 +9,7 @@ import { Label } from "@store/components/ui/label"
 import { Button } from "@store/components/ui/button"
 import { adminAPI, uploadAPI, zoneAPI } from "@store/api"
 import { toast } from "sonner"
-import { useAdminBase, useAdminPanel } from "@store/components/admin/useAdminPanel"
+import { ADMIN_CHANNELS, QUICK_IN_ADMIN, useAdminBase, useAdminPanel } from "@store/components/admin/useAdminPanel"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => { console.warn(...args) }
 const debugError = (...args) => { console.error(...args) }
@@ -431,7 +431,7 @@ export default function AddSeller() {
     if (!step1.primaryContactNumber?.trim()) errors.push("Primary contact number is required")
     if (step1.primaryContactNumber?.trim() && !PHONE_REGEX.test(step1.primaryContactNumber.trim())) errors.push("Primary contact number must be 10 digits")
     if (!step1.zoneId?.trim()) errors.push("Service zone is required")
-    if (!sellIn.length) errors.push("Choose where the store sells: Quick, Shop or both")
+    if (!sellIn.length) errors.push(QUICK_IN_ADMIN ? "Choose where the store sells: Quick, Shop or both" : "Turn on Shop for this store")
     if (sellIn.includes("shop") && !/^\d{6}$/.test(String(step1.location?.pincode || "").trim())) {
       errors.push("Shop needs a 6-digit pincode on the pickup address")
     }
@@ -936,13 +936,13 @@ export default function AddSeller() {
       <section className="bg-white p-4 sm:p-6 rounded-md">
         <h2 className="text-lg font-semibold text-black mb-1">Sell in*</h2>
         <p className="text-xs text-gray-500 mb-3">
-          The store is approved for the channels you pick. Quick needs a service zone and a map location inside it; Shop needs a 6-digit pickup pincode.
+          The store is approved for the channels you pick. {QUICK_IN_ADMIN ? "Quick needs a service zone and a map location inside it; " : ""}Shop needs a 6-digit pickup pincode.
         </p>
         <div className="flex flex-wrap gap-3">
           {[
             { key: "quick", label: "Quick" },
             { key: "shop", label: "Shop" },
-          ].map((opt) => {
+          ].filter((opt) => ADMIN_CHANNELS.includes(opt.key)).map((opt) => {
             const checked = sellIn.includes(opt.key)
             return (
               <label

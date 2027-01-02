@@ -3,7 +3,7 @@ import { Link } from "react-router-dom"
 import { toast } from "sonner"
 import { Banknote, Loader2, Upload } from "lucide-react"
 import { adminAPI } from "@store/api"
-import { useAdminBase } from "@store/components/admin/useAdminPanel"
+import { QUICK_IN_ADMIN, useAdminBase } from "@store/components/admin/useAdminPanel"
 import { SummaryCard, formatCurrency, formatDateTime, errorMessage } from "../reports/reportShared"
 import ShipmentTabs from "../shipments/ShipmentTabs"
 import { LineStatus } from "./codShared"
@@ -119,6 +119,7 @@ export default function CodRemittances() {
               </table>
             )}
           </div>
+          {QUICK_IN_ADMIN && (
           <div className="bg-white rounded-xl border border-slate-200 p-3 space-y-2">
             <h2 className="text-sm font-semibold text-slate-700">Riders (Quick) <span className="font-normal text-slate-500">· read only, settled through cash deposits</span></h2>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
@@ -128,6 +129,7 @@ export default function CodRemittances() {
               <SummaryCard label="Deposits pending" value={formatCurrency(r?.deposits?.pending?.amount)} hint={`${r?.deposits?.pending?.count || 0}`} />
             </div>
           </div>
+          )}
         </div>
       )}
 

@@ -6,19 +6,28 @@ import { useLocation } from "react-router-dom"
  *   /admin/shop  -> e-commerce (courier shipping), orders with fulfilmentMode "standard"
  * The panel is read from the URL so any component under /admin can use it
  * without a provider.
+ *
+ * Quick is switched off in the admin for now. To bring it back, uncomment the
+ * `quick` line below: the switcher, menu, pages and fields all follow it.
  */
 export const ADMIN_PANELS = {
-  quick: { key: "quick", label: "Quick", fulfilmentMode: "quick" },
+  // quick: { key: "quick", label: "Quick", fulfilmentMode: "quick" },
   shop: { key: "shop", label: "Shop", fulfilmentMode: "standard" },
 }
 
-export const DEFAULT_ADMIN_PANEL = "quick"
+/** Whether the admin shows Quick (rider delivery) at all. */
+export const QUICK_IN_ADMIN = Boolean(ADMIN_PANELS.quick)
+
+/** Sales channels the admin shows, e.g. ["shop"]. Saved Quick values stay untouched while hidden. */
+export const ADMIN_CHANNELS = Object.keys(ADMIN_PANELS)
+
+export const DEFAULT_ADMIN_PANEL = ADMIN_CHANNELS[0]
 
 const PANEL_PATH = /^\/admin\/(quick|shop)(?=\/|$)/
 
 export function getAdminPanelFromPath(pathname = "") {
   const match = String(pathname).match(PANEL_PATH)
-  return match ? match[1] : DEFAULT_ADMIN_PANEL
+  return match && ADMIN_PANELS[match[1]] ? match[1] : DEFAULT_ADMIN_PANEL
 }
 
 /** Path inside the panel, e.g. "/admin/shop/orders/all" -> "/orders/all" ("" for the dashboard). */

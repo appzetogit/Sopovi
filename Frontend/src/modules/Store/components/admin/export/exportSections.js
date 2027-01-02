@@ -12,6 +12,8 @@
  * Aadhaar, PAN and full bank details are left out on purpose: a file travels
  * further than a screen does.
  */
+import { ADMIN_CHANNELS, QUICK_IN_ADMIN } from "@store/components/admin/useAdminPanel"
+
 export const WHOLE_RESPONSE = "__all"
 
 const pick = (row, path) => path.split(".").reduce((v, k) => v?.[k], row)
@@ -24,7 +26,7 @@ const joined = (...paths) => (r) => paths.map((p) => pick(r, p)).filter(Boolean)
 const itemLines = (items) =>
   (items || []).map((i) => `${i.quantity ?? 1} x ${i.name}${i.variantName ? ` (${i.variantName})` : ""}`).join("; ")
 const channels = (r) =>
-  ["quick", "shop"].filter((c) => r.channels?.[c] === true || r.channels?.[c]?.status === "approved").map(words).join(", ")
+  ADMIN_CHANNELS.filter((c) => r.channels?.[c] === true || r.channels?.[c]?.status === "approved").map(words).join(", ")
 const stockOf = (r, c) => {
   const own = (r.variants || []).map((v) => v.stock?.[c]).filter((n) => n !== null && n !== undefined)
   return own.length ? own.reduce((a, b) => a + Number(b), 0) : r.stock?.[c]
@@ -135,7 +137,7 @@ const CATALOG = {
     ["Product", "name"], ["Store", "sellerName"], ["Category", "categoryName"], ["Price", "price", "money"],
     ["Compare-at price", "otherPrice", "money"], ["Options", (r) => (r.variants || []).map((v) => `${v.name}: ${v.price}`).join("; ")],
     ["SKU", (r) => (r.variants || []).map((v) => v.sku).filter(Boolean)], ["Sells in", channels],
-    ["Quick stock", (r) => stockOf(r, "quick"), "number"], ["Shop stock", (r) => stockOf(r, "shop"), "number"],
+    ...(QUICK_IN_ADMIN ? [["Quick stock", (r) => stockOf(r, "quick"), "number"]] : []), ["Shop stock", (r) => stockOf(r, "shop"), "number"],
     ["In stock", (r) => r.isAvailable !== false], ["Packed weight (g)", "weightGrams", "number"],
     ["Approval", say("approvalStatus")], ["Added on", "createdAt", "date"], ["Updated on", "updatedAt", "date"],
   ], { params: byPanel }),

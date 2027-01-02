@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react"
 import { adminAPI } from "@/services/api"
+import { QUICK_IN_ADMIN } from "@store/components/admin/useAdminPanel"
 import { Button } from "@store/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@store/components/ui/card"
 import { Input } from "@store/components/ui/input"
@@ -126,7 +127,7 @@ export default function SellerSettings() {
         </CardContent>
       </Card>
 
-      <PickupCodeSetting />
+      {QUICK_IN_ADMIN && <PickupCodeSetting />}
     </div>
   )
 }

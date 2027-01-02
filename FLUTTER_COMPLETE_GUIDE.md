@@ -4982,7 +4982,7 @@ because cash can be stopped for one customer)
   "shop": {
     "available": true, "reason": "", "minDays": 2, "maxDays": 4,
     "fromDate": "2027-01-02", "toDate": "2027-01-04",
-    "preference": { "from": "2027-01-02", "to": "2027-01-31" }
+    "preference": { "from": "2027-01-02", "to": "2027-01-11" }
   },
   "cod": { "available": false, "message": "Cash on Delivery is not available at this pincode. Please pay online." }
 }

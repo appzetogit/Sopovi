@@ -343,3 +343,38 @@ test('a booked courier parcel gets the Sopovi label, alone and on top of the inv
     const hindi = await order({ fulfilmentMode: 'standard', shipment, deliveryAddress: { name: 'Ravi', street: 'गांधी नगर', city: 'Indore', state: 'Madhya Pradesh', zipCode: '452001', phone: '9000000099' } });
     assert.equal((await call('GET', url(hindi._id), as())).body.data.code, 'LABEL_TEXT_UNSUPPORTED');
 });
+
+test('label and invoice name the store, the seller and the full address, also after the store is deleted', async () => {
+    const { Seller } = await import('../src/modules/commerce/seller/models/seller.model.js');
+    const store = await Seller.create({
+        channels: { quick: { status: 'approved' } }, sellerName: 'Test Garments', ownerName: 'Ramesh', ownerPhone: '9111111139', status: 'approved',
+        gstNumber: '23fdgps3370p1zw',
+        location: {
+            type: 'Point', coordinates: [75.88, 22.72], latitude: 22.72, longitude: 75.88,
+            addressLine1: '21, Lake Road, Indore, Madhya Pradesh, 452001', addressLine2: 'Shop 4', area: 'Indore', landmark: 'Near Hotel', city: 'Indore', state: 'Madhya Pradesh', pincode: '452001',
+        },
+    });
+    const shipment = { provider: 'shiprocket', awb: '26874512369013', courierName: 'Delhivery Air', weightGrams: 250 };
+    const o = await order({ sellerId: store._id, fulfilmentMode: 'standard', shipment });
+    await call('POST', `/admin/orders/${o._id}/invoice`, as('admin'));
+    await Seller.updateOne({ _id: store._id }, { $set: { isDeleted: true } });
+    assert.equal(await Seller.findById(store._id), null, 'hidden everywhere else');
+
+    const res = await call('GET', `/admin/orders/${o._id}/invoice`, as('admin'));
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const { parcel, seller, label } = res.body.data.invoice || res.body.data;
+    assert.deepEqual(parcel.from, { name: 'Test Garments', owner: 'Ramesh', address: '21, Lake Road, Shop 4, Near Hotel', city: 'Indore, Madhya Pradesh - 452001' });
+    assert.equal(seller.name, 'Test Garments');
+    assert.equal(seller.owner, 'Ramesh');
+    assert.equal(seller.address, '21, Lake Road, Shop 4, Near Hotel, Indore, Madhya Pradesh');
+    assert.equal(seller.gstin, '23FDGPS3370P1ZW');
+    assert.equal(label.returnTo.name, 'Test Garments');
+    assert.equal(label.returnTo.owner, 'Ramesh');
+
+    const { bulkLabelsPdf } = await import('../src/modules/commerce/orders/services/orderBulk.service.js');
+    const { buildParcelLabel } = await import('../src/modules/commerce/orders/services/parcelLabel.js');
+    assert.equal((await bulkLabelsPdf({ orderIds: [String(o._id)] }, null)).printed, 1);
+    // A Hindi landmark is left out instead of stopping the label.
+    const hindi = buildParcelLabel({ _id: o._id, shipment, items: [] }, { sellerName: 'A', ownerName: 'अजय', location: { addressLine1: '1 MG Road', landmark: 'स्कूल', city: 'Mau' } });
+    assert.deepEqual(hindi.from, { name: 'A', owner: '', address: '1 MG Road', city: 'Mau' });
+});

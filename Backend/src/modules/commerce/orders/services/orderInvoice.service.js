@@ -29,6 +29,7 @@ import { ValidationError, ForbiddenError, NotFoundError } from '../../../../core
 import { orderFulfilmentModeFilter } from '../../admin/validators/adminPanel.validator.js';
 import { buildOrderIdentityFilter, CANCELLED_ORDER_STATUSES } from './order.helpers.js';
 import { buildParcelLabel, renderParcelLabelPdf } from './parcelLabel.js';
+import { storeIdentity } from './storeIdentity.js';
 
 /** From acceptance onwards. Not before the seller accepts, never for a cancelled order. */
 export const INVOICE_STATUSES = ['confirmed', 'preparing', 'ready_for_pickup', 'reached_pickup', 'picked_up', 'reached_drop', 'delivered'];
@@ -127,7 +128,8 @@ export function buildInvoice(order, seller, record, { productHsn = {} } = {}) {
 
     const ship = order.deliveryAddress || {};
     const customerName = clean(ship.fullName || ship.name || order.customerName) || 'Customer';
-    const sellerState = clean(seller?.location?.state || seller?.state);
+    const store = storeIdentity(seller);
+    const sellerState = store.state;
     const customerState = clean(ship.state);
     const intra = sellerState && customerState ? sameState(sellerState, customerState) : true;
 
@@ -193,14 +195,8 @@ export function buildInvoice(order, seller, record, { productHsn = {} } = {}) {
     const paid = String(order.payment?.status || '').toLowerCase() === 'paid';
     const codAmount = cod && !paid ? r2(order.payment?.amountDue ?? orderTotal) : 0;
 
-    const sellerAddress = join(
-        seller?.location?.addressLine1 || seller?.addressLine1,
-        seller?.location?.addressLine2 || seller?.addressLine2,
-        seller?.location?.area || seller?.area,
-        seller?.location?.city || seller?.city,
-        sellerState,
-    ) || clean(seller?.location?.formattedAddress || seller?.location?.address);
-    const sellerPincode = clean(seller?.location?.pincode || seller?.pincode);
+    const sellerAddress = join(store.street, store.city, sellerState);
+    const sellerPincode = store.pincode;
 
     const shipment = order.shipment || null;
     const rider = order.dispatch?.deliveryPartnerId && typeof order.dispatch.deliveryPartnerId === 'object' ? order.dispatch.deliveryPartnerId : null;
@@ -239,7 +235,8 @@ export function buildInvoice(order, seller, record, { productHsn = {} } = {}) {
                 pincode: clean(ship.zipCode),
             },
             returnTo: {
-                name: clean(seller?.sellerName),
+                name: store.name,
+                owner: store.owner,
                 address: sellerAddress,
                 pincode: sellerPincode,
             },
@@ -248,7 +245,8 @@ export function buildInvoice(order, seller, record, { productHsn = {} } = {}) {
         // Booked with a courier: the Sopovi parcel label is printed instead of `label`.
         parcel: buildParcelLabel(order, seller),
         seller: {
-            name: clean(seller?.sellerName),
+            name: store.name,
+            owner: store.owner,
             gstin: clean(seller?.gstNumber).toUpperCase(),
             pan: clean(seller?.panNumber).toUpperCase(),
             address: sellerAddress,
@@ -304,8 +302,10 @@ async function hsnFromProducts(order) {
     return Object.fromEntries(products.filter((p) => p.hsnCode).map((p) => [String(p._id), p.hsnCode]));
 }
 
-export const LABEL_SELLER_FIELDS = 'sellerName ownerPhone primaryContactNumber gstNumber panNumber location addressLine1 addressLine2 area city state pincode';
-const loadSeller = (sellerId) => Seller.findById(sellerId).select(LABEL_SELLER_FIELDS).lean();
+export const LABEL_SELLER_FIELDS = 'sellerName ownerName ownerPhone primaryContactNumber gstNumber panNumber location addressLine1 addressLine2 area landmark city state pincode';
+/** Stores for printing, deleted ones too: their past orders still name them. */
+export const findPrintSellers = (ids) => Seller.find({ _id: { $in: ids } }).setOptions({ includeDeleted: true }).select(LABEL_SELLER_FIELDS).lean();
+const loadSeller = async (sellerId) => (await findPrintSellers([sellerId]))[0] || null;
 
 const HSN_RX = /^[0-9]{4,8}$/;
 
@@ -491,7 +491,7 @@ export async function getDayInvoices(query = {}) {
     if (!orders.length) throw new NotFoundError('No invoices for this day');
     const sellerIds = [...new Set(orders.map((o) => String(o.sellerId)))];
     const [sellers, productHsn] = await Promise.all([
-        Seller.find({ _id: { $in: sellerIds } }).select(LABEL_SELLER_FIELDS).lean(),
+        findPrintSellers(sellerIds),
         hsnFromProducts({ items: orders.flatMap((o) => o.items || []) }),
     ]);
     const bySeller = new Map(sellers.map((s) => [String(s._id), s]));

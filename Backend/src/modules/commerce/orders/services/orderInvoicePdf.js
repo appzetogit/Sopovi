@@ -59,7 +59,11 @@ async function drawInvoice(doc, inv) {
         // Return address
         box(L, top + 110, leftW, 86);
         text('If undelivered, return to:', L + 6, top + 115, { bold: true });
-        text([lab.returnTo.name, lab.returnTo.address, lab.returnTo.pincode ? `Pin code ${lab.returnTo.pincode}` : ''].filter(Boolean).join('\n'), L + 6, top + 128, { size: 8.5, width: leftW - 12 });
+        const back = [lab.returnTo.name, lab.returnTo.owner ? `Seller: ${lab.returnTo.owner}` : '', lab.returnTo.address, lab.returnTo.pincode ? `Pin code ${lab.returnTo.pincode}` : ''].filter(Boolean).join('\n');
+        let size = 8.5;
+        doc.font('Helvetica');
+        while (size > 5 && doc.fontSize(size).heightOfString(back, { width: leftW - 12, lineGap: 1 }) > 66) size -= 0.25;
+        text(back, L + 6, top + 128, { size, width: leftW - 12 });
 
         // Right: payment headline, carrier, codes
         const rx = L + leftW;
@@ -110,20 +114,28 @@ async function drawInvoice(doc, inv) {
     y += 18;
 
     const c3 = W / 3;
-    const hh = 82;
+    const billTo = `${inv.billTo.name}\n${inv.billTo.address}\nPlace of Supply: ${inv.placeOfSupply || '-'}`;
+    const shipTo = `${inv.shipTo.name}\n${inv.shipTo.address}`;
+    const s = inv.seller;
+    const soldBy = [s.owner ? `Seller: ${s.owner}` : '', [s.address, s.pincode].filter(Boolean).join(' - ')].filter(Boolean).join('\n');
+    const tall = (str, size, bold) => (str ? doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(size).heightOfString(str, { width: c3 - 10, lineGap: 1 }) : 0);
+    const nameH = tall(`Sold by: ${s.name}`, 8, true);
+    const gstY = 4 + nameH + tall(soldBy, 7.5) + 2; // where the GSTIN goes, under the address
+    const hh = Math.ceil(Math.max(gstY + 65, 20 + tall(billTo, 8), 20 + tall(shipTo, 8)));
     box(L, y, c3, hh); box(L + c3, y, c3, hh); box(L + 2 * c3, y, c3, hh);
     text('BILL TO', L + 5, y + 4, { bold: true });
-    text(`${inv.billTo.name}\n${inv.billTo.address}\nPlace of Supply: ${inv.placeOfSupply || '-'}`, L + 5, y + 16, { size: 8, width: c3 - 10 });
+    text(billTo, L + 5, y + 16, { size: 8, width: c3 - 10 });
     text('SHIP TO', L + c3 + 5, y + 4, { bold: true });
-    text(`${inv.shipTo.name}\n${inv.shipTo.address}`, L + c3 + 5, y + 16, { size: 8, width: c3 - 10 });
+    text(shipTo, L + c3 + 5, y + 16, { size: 8, width: c3 - 10 });
     const sx = L + 2 * c3 + 5;
-    text(`Sold by: ${inv.seller.name}`, sx, y + 4, { size: 8, width: c3 - 10 });
-    text(inv.seller.gstin ? `GSTIN - ${inv.seller.gstin}` : 'GSTIN - not registered', sx, y + 15, { bold: true, size: 8, width: c3 - 10 });
+    text(`Sold by: ${s.name}`, sx, y + 4, { bold: true, size: 8, width: c3 - 10 });
+    text(soldBy, sx, y + 4 + nameH, { size: 7.5, width: c3 - 10 });
+    text(inv.seller.gstin ? `GSTIN - ${inv.seller.gstin}` : 'GSTIN - not registered', sx, y + gstY, { bold: true, size: 8, width: c3 - 10 });
     const half = (c3 - 10) / 2;
-    text('Order No.', sx, y + 30, { size: 7.5 }); text(inv.orderNumber, sx, y + 39, { bold: true, size: 7.5, width: half });
-    text('Invoice No.', sx + half, y + 30, { size: 7.5 }); text(inv.invoiceNumber, sx + half, y + 39, { bold: true, size: 7.5, width: half });
-    text('Order Date', sx, y + 56, { size: 7.5 }); text(fmtDate(inv.orderDate), sx, y + 65, { bold: true, size: 7.5 });
-    text('Invoice Date', sx + half, y + 56, { size: 7.5 }); text(fmtDate(inv.invoiceDate), sx + half, y + 65, { bold: true, size: 7.5 });
+    text('Order No.', sx, y + gstY + 13, { size: 7.5 }); text(inv.orderNumber, sx, y + gstY + 22, { bold: true, size: 7.5, width: half });
+    text('Invoice No.', sx + half, y + gstY + 13, { size: 7.5 }); text(inv.invoiceNumber, sx + half, y + gstY + 22, { bold: true, size: 7.5, width: half });
+    text('Order Date', sx, y + gstY + 38, { size: 7.5 }); text(fmtDate(inv.orderDate), sx, y + gstY + 47, { bold: true, size: 7.5 });
+    text('Invoice Date', sx + half, y + gstY + 38, { size: 7.5 }); text(fmtDate(inv.invoiceDate), sx + half, y + gstY + 47, { bold: true, size: 7.5 });
     y += hh;
 
     // Lines table

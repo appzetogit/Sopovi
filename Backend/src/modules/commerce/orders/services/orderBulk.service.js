@@ -5,10 +5,9 @@
 import ExcelJS from 'exceljs';
 import mongoose from 'mongoose';
 import { ValidationError } from '../../../../core/auth/errors.js';
-import { Seller } from '../../seller/models/seller.model.js';
 import { Order } from '../models/order.model.js';
 import { canExposeOrderToSeller } from './order.helpers.js';
-import { LABEL_SELLER_FIELDS } from './orderInvoice.service.js';
+import { findPrintSellers } from './orderInvoice.service.js';
 import { buildParcelLabel, canPrint, renderParcelLabelsPdf } from './parcelLabel.js';
 import { slotLabel } from './deliveryPreference.js';
 
@@ -38,7 +37,7 @@ export async function bulkLabelsPdf({ orderIds, layout = 'roll' } = {}, sellerId
     if (!orders.length) throw new ValidationError('None of these orders were found');
     const at = (o) => { const i = ids.indexOf(String(o._id)); return i >= 0 ? i : ids.indexOf(o.order_id); };
     orders.sort((a, b) => at(a) - at(b));
-    const sellers = new Map((await Seller.find({ _id: { $in: orders.map((o) => o.sellerId) } }).select(LABEL_SELLER_FIELDS).lean())
+    const sellers = new Map((await findPrintSellers(orders.map((o) => o.sellerId)))
         .map((s) => [String(s._id), s]));
     const labels = [];
     const skipped = [];

@@ -9,6 +9,7 @@
 import PDFDocument from 'pdfkit';
 import bwipjs from 'bwip-js';
 import { ValidationError } from '../../../../core/auth/errors.js';
+import { storeIdentity, isLatin } from './storeIdentity.js';
 import { phone10 } from '../../delivery/services/shipping/bookingInput.js';
 
 /** 6 x 4 inch, the usual label roll, in points. All drawing below is in this size. */
@@ -28,8 +29,7 @@ export function buildParcelLabel(order, seller) {
     const s = order?.shipment;
     if (!s?.awb) return null;
     const to = order.deliveryAddress || {};
-    const loc = seller?.location || {};
-    const pick = (key) => clean(seller?.[key] || loc[key]);
+    const store = storeIdentity(seller);
     const cash = ['cash', 'cod'].includes(clean(order.payment?.method).toLowerCase());
     const paid = clean(order.payment?.status).toLowerCase() === 'paid';
     const grams = Number(s.weightGrams) || 0;
@@ -42,11 +42,12 @@ export function buildParcelLabel(order, seller) {
         amount: cash && !paid ? Math.round((Number(order.payment?.amountDue ?? order.pricing?.total) || 0) * 100) / 100 : 0,
         weightKg: grams > 0 ? Math.round(grams) / 1000 : null,
         quantity: (order.items || []).reduce((n, i) => n + (Number(i.quantity) || 1), 0),
+        // No phone: the store's number is not printed on the parcel.
         from: {
-            name: clean(seller?.sellerName),
-            address: join(pick('addressLine1'), pick('addressLine2')) || clean(loc.formattedAddress || loc.address),
-            city: cityLine(pick('city'), pick('state'), loc.pincode || seller?.pincode),
-            phone: phone10(seller?.primaryContactNumber || seller?.ownerPhone),
+            name: clean(store.name),
+            owner: clean(store.owner),
+            address: clean(store.street),
+            city: cityLine(store.city, store.state, store.pincode),
         },
         to: {
             name: clean(order.customerName || to.fullName || to.name) || 'Customer',
@@ -58,9 +59,7 @@ export function buildParcelLabel(order, seller) {
 }
 
 /** The PDF font has Latin letters only; an address in Hindi would print as rubbish and lose the parcel. */
-export const canPrint = (label) => !/[^\x20-\xFF\u2013\u2014\u2018\u2019\u201C\u201D\u2022\u2026]/.test(
-    [label.from, label.to].flatMap((a) => Object.values(a)).join(' '),
-);
+export const canPrint = (label) => isLatin([label.from, label.to].flatMap((a) => Object.values(a)).join(' '));
 
 /** The label alone, one 6x4 inch page. Returns a Buffer. */
 export async function renderParcelLabelPdf(label) {
@@ -121,7 +120,7 @@ export async function drawParcelLabel(doc, label, x, y, width) {
     doc.translate(x, y).scale(width / LABEL_W);
 
     const L = 6; const R = LABEL_W - 6; const P = 14;
-    const rows = [6, 56, 108, 172, 240, LABEL_H - 6];
+    const rows = [6, 56, 108, 182, 240, LABEL_H - 6];
     doc.lineWidth(1).roundedRect(L, rows[0], R - L, rows[5] - rows[0], 5).stroke('#000');
     for (const ry of rows.slice(1, 5)) rule(L, ry, R, ry);
 
@@ -140,17 +139,17 @@ export async function drawParcelLabel(doc, label, x, y, width) {
     line(`AWB No. : ${label.awb}`, 259, 70, R - 274, { bold: true, size: 9.5, color: '#fff' });
     line(`Order No. : ${label.orderNumber}`, 259, 85, R - 274, { bold: true, size: 8.5, color: '#fff' });
 
-    // From | QR | payment
+    // To | QR | payment
     const party = (a, py, h, w, big) => {
         line(a.name, P, py, w, { bold: true, size: big ? 11 : 9 });
         const top = py + (big ? 14 : 12);
-        block([a.address, a.city, a.phone ? `Mob: ${a.phone}` : ''].filter(Boolean).join('\n'), P, top, w, h - (big ? 14 : 12), big ? 9 : 7.5);
+        block([a.owner ? `Seller: ${a.owner}` : '', a.address, a.city, a.phone ? `Mob: ${a.phone}` : ''].filter(Boolean).join('\n'), P, top, w, h - (big ? 14 : 12), big ? 9 : 7.5);
     };
-    shop(doc, P, 112);
-    text('From (Seller Details)', P + 15, 113, { bold: true, size: 8, lineBreak: false });
-    party(label.from, 125, 45, 206, false);
+    pin(doc, P, 112);
+    text('To (Customer Address)', P + 15, 113, { bold: true, size: 8, lineBreak: false });
+    party(label.to, 125, 55, 212, true);
     rule(230, rows[2], 230, rows[3]);
-    doc.image(qr, 236, 112, { width: 56, height: 56 });
+    doc.image(qr, 236, 117, { width: 56, height: 56 });
     rule(298, rows[2], 298, rows[3]);
     doc.rect(302, 111, R - 306, 17).fill('#000');
     text(label.cod ? 'COD' : 'PREPAID', 302, 114, { bold: true, size: 13, color: '#fff', width: R - 306, align: 'center' });
@@ -160,18 +159,18 @@ export async function drawParcelLabel(doc, label, x, y, width) {
     if (label.weightKg) text(`Weight : ${label.weightKg} kg`, 305, 152.5, { size: 7.5, lineBreak: false });
     text(`Qty : ${label.quantity}`, 305, label.weightKg ? 162 : 157, { size: 7.5, lineBreak: false });
 
-    // To | thank you
-    pin(doc, P, 176);
-    text('To (Customer Address)', P + 15, 177, { bold: true, size: 8, lineBreak: false });
-    party(label.to, 188, 50, 278, true);
-    doc.lineWidth(0.8).roundedRect(302, 177, R - 308, 58, 4).stroke('#000');
-    text('Thank you\nfor shopping with', 302, 181, { size: 6.5, width: R - 308, align: 'center', gap: 0 });
-    bag(doc, 353.5, 196, 17);
-    text('Sopovi', 302, 215, { bold: true, size: 14, color: PURPLE, width: R - 308, align: 'center' });
+    // From | thank you
+    shop(doc, P, 186);
+    text('From (Seller Details)', P + 15, 187, { bold: true, size: 8, lineBreak: false });
+    party(label.from, 198, 41, 278, false);
+    doc.lineWidth(0.8).roundedRect(302, 186, R - 308, 50, 4).stroke('#000');
+    text('Thank you\nfor shopping with', 302, 189, { size: 6.5, width: R - 308, align: 'center', gap: 0 });
+    bag(doc, 355, 203.5, 14);
+    text('Sopovi', 302, 219, { bold: true, size: 13, color: PURPLE, width: R - 308, align: 'center' });
 
     // Return address | handling marks
     text('Return Address :', P, 245, { bold: true, size: 8, lineBreak: false });
-    block([label.from.name, label.from.address, label.from.city].filter(Boolean).join(', '), P, 256, 244, 24, 7.5);
+    block([label.from.owner ? `${label.from.name} (Seller: ${label.from.owner})` : label.from.name, label.from.address, label.from.city].filter(Boolean).join(', '), P, 256, 244, 24, 7.5);
     rule(266, 245, 266, rows[5] - 5);
     [[glass, 'Handle\nwith Care'], [umbrella, 'Keep Dry'], [arrows, 'This Side\nUp']].forEach(([draw, words], i) => {
         const bx = 273 + i * 50.5;
